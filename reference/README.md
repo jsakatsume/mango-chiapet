@@ -272,3 +272,111 @@ for f in rep1_{1,2}.{same.fastq,chim.fastq,same.sam} rep1.bedpe rep1.rmdup.bedpe
   cmp "legacy/$f" "port/$f"
 done
 ```
+
+## ENCSR404FPI 反復1の Stage 5 前処理
+
+先頭5,000万ペアから得た重複除去済み BEDPE（16,377 PET）、tagAlign（27,244行）、同じ反復の公開ピーク `ENCFF898PDK` を統合した32,157区間、hg38 の染色体長を両版に渡した。BEDTools 2.30.0 でリードを鎖に沿って120 bp延長した。距離閾値の推定範囲は 1,000〜100,000 bp、`--biascut 0.05`、候補対の距離上限は 1,000,000 bp。染色体の追加・除外指定は使っていない。[入力の SHA-256](encode-rep1-stage4.sha256)
+
+| 照合項目 | 旧版・移植版で一致した結果 |
+|---|---|
+| ピーク深度 | 深度1以上の6,486区間。深度の合計10,965、最大17。 |
+| 距離分布と自己ライゲーション閾値 | 50ビンに同鎖1,538 PET、異鎖1,723 PET。閾値は 1,098.5 bp。 |
+| 観測された候補対 | 23染色体で550対、計557 PET。1 PET が543対、2 PET が7対。座標、行順、ID、両ピークの深度、PET 数、中心間距離、深度積を含む全12列が一致。 |
+
+深度表・距離分布表・候補対表は3本ともバイト単位で一致した。比較した表を1部と両版の実行ログを `data/local/ENCSR404FPI/rep1-stage5-preprocess/` に保存した。候補550対の中心間距離は548種類、深度積は21種類で、うち深度積0の候補が10対ある。chrY の深度表には2区間あり、その中心間距離は上限の 1 Mb を超える。[出力の SHA-256](encode-rep1-stage5-preprocess.sha256)
+
+### 前処理の再生成
+
+Stage 2 と同じ参照環境とインストール済みの wheel を使う。`PROJECT` と `MANGO_DRIVER` に絶対パスを設定し、空の作業ディレクトリで実行する。旧版に `--numofbins 3` を渡すと、距離分布の50ビンと候補抽出は通常どおりで、背景モデルの当てはめをスキップする。旧版ドライバーを R の `source` で実行し、終了後にメモリ上の候補を対応する列順と連番で書き出した。この条件で旧版が記録する有意件数0は、採点を省略したときの値である。
+
+```bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC MANGO_DRIVER
+saved="$PROJECT/data/local/ENCSR404FPI/rep1-stage4"
+(cd "$saved" && sha256sum -c "$PROJECT/reference/encode-rep1-stage4.sha256")
+mkdir legacy port
+for out in legacy port; do
+  cp "$saved"/50000000/rep1.{rmdup.bedpe,tagAlign} "$saved/supplied/rep1_peaks.slopPeak" "$out/"
+done
+common=(--prefix rep1 --bedtoolsgenome "$saved/genome.tsv")
+Rscript --vanilla - --stages 5 --threads 1 --outdir legacy --numofbins 3 "${common[@]}" > legacy.log 2>&1 <<'RSCRIPT'
+source(Sys.getenv("MANGO_DRIVER"))
+stopifnot(numofbins == 3, nrow(putpairs) > 0)
+candidates <- data.frame(putpairs[, 1:6], name=paste0("pair_", seq_len(nrow(putpairs))),
+                         putpairs[, 10:12], distance=putpairs$distances,
+                         depth_product=putpairs$depths)
+names(candidates)[c(1:6, 8:10)] <- c("chrom1", "start1", "end1", "chrom2", "start2", "end2",
+                                      "peak1", "peak2", "PETs")
+write.table(candidates, paste0(outname, ".candidates.tsv"), sep="\t", quote=FALSE, row.names=FALSE)
+RSCRIPT
+mango-chiapet stage5-preprocess --outdir port "${common[@]}" > port.log
+grep -Fx '[1] "self-ligation cutoff = 1098.5"' legacy.log
+grep -Fx 'self-ligation cutoff = 1098.5' port.log
+for out in legacy port; do
+  (cd "$out" && sha256sum -c "$PROJECT/reference/encode-rep1-stage5-preprocess.sha256")
+done
+```
+
+## ENCSR404FPI 反復1の Stage 5 背景モデル
+
+前処理と同じ BEDPE・tagAlign・公開ピークを使い、距離の上限 1 Mb、50ビン、BH 補正（`--MHT all`）、`Q < 0.05` かつ `PETs >= 2` で詳細出力を比較した。固定版は R 4.6.2、移植版は wheel 0.1.0、NumPy 1.26.4、SciPy 1.11.4。以下の「旧版」は固定コミットのドライバーを指す。
+
+| 染色体 | 旧版の結果 | 移植版との照合 |
+|---|---|---|
+| 既定の全染色体 | chrY で背景ピーク対を列挙するときに終了コード1。深度のある2ピークの中心間は 5,348,609.5 bp で、距離条件を満たす対は0組。旧版の `makecombos("chrY", ...)` 単独でも同じ行数エラーが出た。 | 移植版も chrY を示して終了コード1。両版とも相互作用表は生成しなかった。 |
+| chrY を除く24染色体 | 550候補・背景23,132対。初回に `P < 1/23132` の候補が0件で、0行への代入が `replacement has 1 row, data has 0` となり終了コード1。 | 初回のモデル表4本はバイト単位で一致。移植版は2回とも557 PETで完走し、550対中528対は Q = 1、22対は P・Q ともに `NA`、有意判定は0対。深度積0の10対にはすべて有限の P・Q が付いた。 |
+| chr13 のみ | 候補8対に合わせて8ビンを使用。背景247対、初回9 PET、強い1対の2 PETを除いた2回目は7 PET。全8対と有意1対を書いた後、診断図で `vector size cannot be NA` となり終了コード1。 | モデル表8本はバイト単位で一致。座標・順序・PET 数、有意対、P・Q が欠損の3対も一致。有限かつ非ゼロの P・Q の最大相対誤差はそれぞれ `2.52e-12`、`1.94e-12` 以下。移植版は終了コード0。 |
+
+chr13 は2回目のモデルから強い対を除く処理を確認するために選んだ。移植版で染色体をゲノム表の順に調べ、この処理を最初に通った染色体を旧版でも実行した。該当する `pair_7` は `chr13:51123370–51127869` と `chr13:51284719–51288812`（BED 座標）を結ぶ2 PET。両版とも2回目の観測 PET の深度モデル予測が0となり、二項確率・P・Q はいずれも0だった。この有意判定は chr13 限定の比較条件で得たもの。
+
+**診断用 R コピーによる550対の照合。** 固定版が停止した空集合への代入を1行の条件で回避し、chrY を除く同じ入力を再実行した。2回のモデル表8本が移植版とバイト単位で一致した。全550行の座標・件数・順序、4つの予測、二項確率、P・Q を照合し、有限かつ非ゼロの P の最大相対誤差は `1.22e-12` 以下。Q と欠損位置も一致した。二項確率が未定義の20対と無限大の2対で P・Q が欠損した。診断用 R は相互作用表を出力した後、chr13 と同じ作図エラーで停止した。
+
+### モデルと採点の再生成
+
+上の前処理と同じ環境で、空の作業ディレクトリから実行する。`PROJECT` と `MANGO_DRIVER` は絶対パスで指定する。検証で得た表・ログ・終了コードは `data/local/ENCSR404FPI/rep1-stage5-model/` に保存した。`legacy/` は固定版、`diagnostic/` は条件を1行加えた R コピー、`port/` は移植版の結果。ハッシュは R 側の表に付け、移植版の詳細出力は上記の数値許容差で照合する。[比較基準の SHA-256](encode-rep1-stage5-model.sha256)
+
+```bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+saved="$PROJECT/data/local/ENCSR404FPI/rep1-stage4"
+(cd "$saved" && sha256sum -c "$PROJECT/reference/encode-rep1-stage4.sha256")
+common=(--outdir . --prefix rep1 --bedtoolsgenome "$saved/genome.tsv")
+old5() { Rscript --vanilla "$MANGO_DRIVER" --stages 5 --threads 1 "$@"; }
+run5() (
+  out=$1; shift
+  mkdir -p "$out"; cd "$out"
+  cp "$saved"/50000000/rep1.{rmdup.bedpe,tagAlign} "$saved/supplied/rep1_peaks.slopPeak" .
+  rc=0
+  "$@" "${common[@]}" --verboseoutput TRUE --reportallpairs TRUE > score.log 2>&1 || rc=$?
+  echo "$rc" > score.status
+)
+run5 all/legacy old5
+run5 all/port mango-chiapet stage5
+for group in noY chr13; do
+  if [[ $group == noY ]]; then chrom=(--chromexclude chrY); else chrom=(--chrominclude chr13); fi
+  run5 "$group/legacy" old5 "${chrom[@]}"
+  run5 "$group/port" mango-chiapet stage5 "${chrom[@]}"
+  (cd "$group/port" && mango-chiapet stage5-model "${common[@]}" "${chrom[@]}" > model.log)
+done
+
+# 診断用コピーで、強い対が0件のときだけ代入を飛ばす。
+awk '/putpairs\[which\(putpairs\$P < 1\/totalcombos / {print "      if (any(putpairs$P < 1/totalcombos, na.rm=TRUE))"} {print}' "$MANGO_DRIVER" > diagnostic.R
+echo '9bfaafc1b55c990acdcbc5b50ae7404504c13b23a61999116d939e5d362dcb3e  diagnostic.R' | sha256sum -c -
+MANGO_DRIVER="$PWD/diagnostic.R" run5 noY/diagnostic old5 --chromexclude chrY
+
+for out in all/legacy all/port noY/legacy noY/diagnostic chr13/legacy; do test "$(cat "$out/score.status")" = 1; done
+for out in noY/port chr13/port; do test "$(cat "$out/score.status")" = 0; done
+sha256sum -c "$PROJECT/reference/encode-rep1-stage5-model.sha256"
+for f in noY/legacy/*_model.1.text; do cmp "$f" "noY/port/${f##*/}"; done
+PYTHONPATH="$PROJECT" python3 - <<'PY'
+from pathlib import Path
+from reference.verify import check_stage5_table
+
+for source in (Path("chr13/legacy"), Path("noY/diagnostic")):
+    port = source.parent / "port"
+    for table in source.glob("rep1.*_model.*.text"):
+        assert table.read_bytes() == (port / table.name).read_bytes(), table
+    for table in source.glob("rep1.interactions.*.mango"):
+        check_stage5_table(port / table.name, table, tuple(range(11, 18)))
+PY
+```
