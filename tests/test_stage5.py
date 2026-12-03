@@ -6,7 +6,11 @@ import sysconfig
 from tempfile import TemporaryDirectory
 import unittest
 
+import numpy as np
+
 from mango_chiapet.stage4 import build_tagalign
+from mango_chiapet.stage5_model import spline_predictions
+from mango_chiapet.stage5_score import adjust_pvalues
 
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
@@ -17,7 +21,7 @@ def rows(path):
     return [line.split("\t") for line in path.read_text().splitlines()]
 
 
-class Stage5PreprocessTests(unittest.TestCase):
+class Stage5Tests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory(prefix="mango stage5 ")
         self.addCleanup(tmp.cleanup)
@@ -26,8 +30,8 @@ class Stage5PreprocessTests(unittest.TestCase):
         self.distance = self.work / "model.distance.txt"
         self.candidates = self.work / "model.candidates.tsv"
 
-    def stage5(self, *args, check=True):
-        return subprocess.run([CLI, "stage5-preprocess", "--outdir", self.work, "--prefix", "model",
+    def stage5(self, *args, check=True, command="stage5-preprocess"):
+        return subprocess.run([CLI, command, "--outdir", self.work, "--prefix", "model",
                                "--bedtoolsgenome", self.work / "genome.tsv", *args],
                               text=True, capture_output=True, check=check)
 
@@ -133,3 +137,162 @@ class Stage5PreprocessTests(unittest.TestCase):
         self.assertIn("slop", result.stderr)
         self.assertEqual({p: p.read_bytes() for p in before}, before)
         self.assertFalse(list(self.work.glob(".mango-stage5-*")))
+
+    def test_two_fits_match_legacy_tables_and_predictions(self):
+        log = self.stage5("--numofbins", "8", command="stage5-model").stdout.splitlines()
+        self.assertIn("model fit 1: 118 PETs, 65 possible pairs", log)
+        self.assertIn("model fit 2: 92 PETs, 65 possible pairs", log)
+        expected = FIXTURE / "expected"
+        tables = sorted(self.work.glob("model.*_model.*.text"))
+        self.assertEqual(len(tables), 8)
+        for table in tables:
+            with self.subTest(file=table.name):
+                self.assertEqual(table.read_bytes(), (expected / table.name).read_bytes())
+        predictions = rows(self.work / "model.model-predictions.tsv")
+        interactions = rows(expected / "model.interactions.all.mango")
+        self.assertEqual(predictions[0], [interactions[0][6], *interactions[0][11:16]])
+        for actual, target in zip(predictions[1:], interactions[1:], strict=True):
+            self.assertEqual(actual[0], target[6])
+            np.testing.assert_allclose(list(map(float, actual[1:])), list(map(float, target[11:16])),
+                                       rtol=1e-8, atol=0)
+
+    def test_model_counts_background_pairs_across_chromosomes(self):
+        for name, coords in (("model_peaks.slopPeak", (1, 2)), ("model.rmdup.bedpe", (1, 2, 4, 5)),
+                             ("model.tagAlign", (1, 2))):
+            path = self.work / name
+            original = rows(path)
+            with path.open("a") as out:
+                for row in original:
+                    row = ["chr2" if value == "chr1" else value for value in row]
+                    for i in coords:
+                        row[i] = 2 * int(row[i]) + 1
+                    print(*row, sep="\t", file=out)
+        with (self.work / "genome.tsv").open("a") as out:
+            print("chr2\t200000", file=out)
+        log = self.stage5("--numofbins", "12", command="stage5-model").stdout.splitlines()
+        self.assertIn("model fit 1: 238 PETs, 131 possible pairs", log)
+        self.assertIn("model fit 2: 186 PETs, 131 possible pairs", log)
+        self.assertIn("putative interactions : 95", log)
+        predictions = rows(self.work / "model.model-predictions.tsv")
+        self.assertEqual(predictions[-1][0], "pair_95")
+        self.assertAlmostEqual(float(predictions[-1][-1]) / 0.00708258267292916, 1, delta=1e-8)
+
+    def test_unavailable_model_preserves_complete_previous_fit(self):
+        self.stage5("--numofbins", "8", command="stage5-model")
+        before = {p: p.read_bytes() for p in self.work.glob("model*")}
+        result = self.stage5("--maxinteractingdist", "2000", command="stage5-model", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("at least four candidate pairs", result.stderr)
+        with (self.work / "genome.tsv").open("a") as out:
+            print("chr2\t100000", file=out)
+        result = self.stage5("--numofbins", "8", command="stage5-model", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no eligible background peak pairs on selected chromosome chr2", result.stderr)
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        self.assertFalse(list(self.work.glob(".mango-stage5-*")))
+
+    def test_default_bin_count_is_reduced_and_ties_leave_empty_bins(self):
+        log = self.stage5(command="stage5-model").stdout.splitlines()
+        self.assertIn("model fit 2: 115 PETs, 65 possible pairs", log)
+        bins = rows(self.work / "model.depth_IAB_model.2.text")[1:]
+        self.assertEqual(len(bins), 47)
+        self.assertEqual(bins.count(["NA", "0", "0", "0", "0"]), 12)
+        first = rows(self.work / "model.model-predictions.tsv")[1]
+        self.assertAlmostEqual(float(first[-1]) / 0.0118442204122101, 1, delta=1e-8)
+
+    def test_spline_pools_near_ties_subsamples_knots_and_extrapolates(self):
+        # R 4.6.2 smooth.spline(spar=.75), then the Mango probability caps.
+        i = np.arange(1, 88)
+        x = np.log10(i ** 1.5 + 1)
+        y = (i % 7 + 1) / 25
+        x[43] = x[42] + 1e-8
+        q = np.array([-0.1, 0.45, 0.79, 1.133, x[-1] - 0.1, x[-1] + 0.1])
+        actual = spline_predictions(10**x, y, 10**q)
+        np.testing.assert_allclose(actual, [0.04, 0.10054273017672551, 0.17038727219324409,
+                                            0.2017523076791172, 0.15851641199292579, 0.1306138802987111],
+                                   rtol=1e-8, atol=0)
+
+    def test_final_interactions_match_all_legacy_rows(self):
+        stats = self.work / "model.stats.txt"
+        stats.write_text("Results:\nmergedpeaks : 12\n")
+        self.stage5("--numofbins", "8", "--verboseoutput", "--reportallpairs", command="stage5")
+        self.assertEqual(stats.read_text(), "Results:\nmergedpeaks : 12\nputative interactions : 47\n"
+                                           "significant interactions : 1\n")
+        for suffix in ("all", "fdr"):
+            path = self.work / f"model.interactions.{suffix}.mango"
+            actual, target = rows(path), rows(FIXTURE / "expected" / path.name)
+            self.assertEqual(actual[0], target[0])
+            for row, ref in zip(actual[1:], target[1:], strict=True):
+                self.assertEqual(row[:11], ref[:11])
+                observed, expected = np.array(row[11:], float), np.array(ref[11:], float)
+                np.testing.assert_allclose(observed, expected, rtol=1e-8, atol=0)
+                tiny = (expected > 0) & (expected < 1e-12)
+                self.assertTrue(np.all(observed[tiny] > 0))
+                np.testing.assert_allclose(np.log10(observed[tiny]), np.log10(expected[tiny]), rtol=0, atol=1e-8)
+
+        self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
+        for suffix in ("all", "fdr"):
+            path = self.work / f"model.interactions.{suffix}.mango"
+            for row, ref in zip(rows(path), rows(FIXTURE / "expected" / path.name)[1:], strict=True):
+                self.assertEqual(row[:-1], [*ref[:6], ref[9]])
+                self.assertAlmostEqual(float(row[-1]) / float(ref[-1]), 1, delta=1e-8)
+
+    def test_found_tests_and_exact_thresholds(self):
+        sig = self.work / "model.interactions.fdr.mango"
+        self.stage5("--numofbins", "8", "--MHT", "found", "--minPETS", "26", command="stage5")
+        [row] = rows(sig)
+        self.assertEqual(row[-2], "26")
+        self.assertAlmostEqual(float(row[-1]) / 2.71936600557718e-24, 1, delta=1e-8)
+        self.assertFalse((self.work / "model.interactions.all.mango").exists())
+        self.stage5("--numofbins", "8", "--minPETS", "27", command="stage5")
+        self.assertEqual(sig.read_bytes(), b"")
+
+        # Sixteen reference pairs have Q exactly 1. Equality must fail Q < FDR.
+        self.stage5("--numofbins", "8", "--FDR", "1", "--minPETS", "1", command="stage5")
+        reference = rows(FIXTURE / "expected/model.interactions.all.mango")[1:]
+        self.assertEqual([r[:6] for r in rows(sig)], [r[:6] for r in reference if float(r[-1]) < 1])
+
+    def test_insufficient_data_writes_empty_results_and_counts(self):
+        self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
+        header = (FIXTURE / "expected/model.interactions.fdr.mango").read_bytes().splitlines(keepends=True)[0]
+        for args, count, content in ((("--maxinteractingdist", "1000"), 0, b""),
+                                     (("--maxinteractingdist", "2700", "--verboseoutput"), 2, header),
+                                     (("--numofbins", "3", "--verboseoutput"), 47, header)):
+            with self.subTest(args=args):
+                self.stage5(*args, "--reportallpairs", command="stage5")
+                for suffix in ("all", "fdr"):
+                    self.assertEqual((self.work / f"model.interactions.{suffix}.mango").read_bytes(), content)
+                self.assertEqual((self.work / "model.stats.txt").read_text(),
+                                 f"Results:\nputative interactions : {count}\nsignificant interactions : 0\n")
+
+        # Four pairs on two chromosomes but only two distinct distances.
+        for path in (self.work / name for name in ("model_peaks.slopPeak", "model.tagAlign", "model.rmdup.bedpe",
+                                                    "genome.tsv")):
+            duplicate = path.read_text().replace("chr1\t", "chr2\t")
+            with path.open("a") as out:
+                out.write(duplicate)
+        result = self.stage5("--maxinteractingdist", "2700", command="stage5")
+        self.assertIn("four distinct candidate distances", result.stderr)
+        self.assertIn("putative interactions : 4", result.stdout)
+        self.assertEqual((self.work / "model.interactions.fdr.mango").read_bytes(), b"")
+
+    def test_failed_fit_preserves_final_tables_and_stats(self):
+        self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
+        before = {p: p.read_bytes() for p in self.work.glob("model*")}
+        result = self.stage5("--maxinteractingdist", "3000", "--reportallpairs", command="stage5", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.work.glob("model*")})
+        self.assertFalse(list(self.work.glob(".mango-stage5-*")))
+
+    def test_correction_methods_match_r_with_ties_missing_and_unobserved_pairs(self):
+        p = np.array([.02, .3, np.nan, .16, .05, .05, .7, .32])
+        bh = [1/6, 8/15, np.nan, .4, 1/6, 1/6, 1, 8/15]
+        by = 0.488161375661376
+        expected = {"BH": bh, "fdr": bh, "BY": [by, 1, np.nan, 1, by, by, 1, 1], "none": p,
+                    "holm": [.2, 1, np.nan, 1, .45, .45, 1, 1],
+                    "hochberg": [.2, 1, np.nan, 1, .4, .4, 1, 1],
+                    "hommel": [.18, 1, np.nan, .96, .4, .4, 1, 1],
+                    "bonferroni": [.2, 1, np.nan, 1, .5, .5, 1, 1]}
+        for method, target in expected.items():
+            with self.subTest(method=method):
+                np.testing.assert_allclose(adjust_pvalues(p, method, 10), target, rtol=1e-12, atol=0)

@@ -223,7 +223,7 @@ def optional_path(value: str):
     return None if value == "NULL" else Path(value)
 
 
-def stage5_preprocess(args):
+def stage5(args):
     outdir = args.outdir.absolute()
     bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
     tags = outdir / f"{args.prefix}.tagAlign"
@@ -233,11 +233,30 @@ def stage5_preprocess(args):
         directory = Path(temporary)
         cutoff, number = preprocess(args, bedpe, tags, peaks, directory)
         files = [(directory / "peaks.depth", outdir / f"{peaks.name}.depth"),
-                 (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt"),
-                 (directory / "candidates.tsv", outdir / f"{args.prefix}.candidates.tsv")]
-        publish(files, outdir, inputs)
+                 (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt")]
+        stats = None
+        if args.command in ("stage5-preprocess", "stage5-model"):
+            files.append((directory / "candidates.tsv", outdir / f"{args.prefix}.candidates.tsv"))
+        if args.command == "stage5-model":
+            from .stage5_model import fit_models, write_predictions
+
+            predictions, _, _ = fit_models(args, directory, cutoff, number)
+            write_predictions(directory / "model-predictions.tsv", predictions)
+            for path in [*sorted(directory.glob("*_model.*.text")), directory / "model-predictions.tsv"]:
+                files.append((path, outdir / f"{args.prefix}.{path.name}"))
+        elif args.command == "stage5":
+            from .stage5_score import write_interactions
+
+            significant = write_interactions(args, directory, cutoff, number)
+            for path in directory.glob("interactions.*.mango"):
+                files.append((path, outdir / f"{args.prefix}.{path.name}"))
+            counts = {"putative interactions": number, "significant interactions": significant}
+            stats = (directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts)
+        publish(files, outdir, inputs, stats=stats)
     print(f"self-ligation cutoff = {'NA' if math.isnan(cutoff) else cutoff}")
     print(f"putative interactions : {number}")
+    if args.command == "stage5":
+        print(f"significant interactions : {significant}")
 
 
 def stage6(args):
@@ -276,7 +295,20 @@ def main() -> None:
     third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates")
     fourth = commands.add_parser("stage4", help="call, extend and merge peaks")
     fifth = commands.add_parser("stage5-preprocess", help="estimate the self-ligation cutoff and group candidate pairs")
-    for command in (fourth, fifth):
+    model = commands.add_parser("stage5-model", help="preprocess candidate pairs and fit the two background models")
+    score = commands.add_parser("stage5", help="score peak pairs and report significant interactions")
+    score.add_argument("--MHT", choices=("all", "found"), default="all", help="which peak pairs to count as tests")
+    score.add_argument("--corrMethod", choices=("BH", "fdr", "BY", "bonferroni", "holm", "hochberg", "hommel", "none"),
+                       default="BH", help="multiple-testing correction (default BH)")
+    score.add_argument("--FDR", type=float, default=0.05, help="exclusive Q-value cutoff")
+    score.add_argument("--minPETS", type=float, default=2, help="minimum observed PET count")
+    score.add_argument("--reportallpairs", type=boolean, nargs="?", const=True, default=False,
+                       help="also write the table of all scored pairs")
+    score.add_argument("--verboseoutput", type=boolean, nargs="?", const=True, default=False,
+                       help="write 18 columns with a header")
+    for command in (model, score):
+        command.add_argument("--numofbins", type=int, default=50, help="number of bins for the model (default 50)")
+    for command in (fourth, fifth, model, score):
         command.add_argument("--bedtoolsgenome", type=Path, required=True, help="chromosome sizes for BEDTools")
         command.add_argument("--bedtoolspath", default="NULL", help="BEDTools executable (default: bedtools)")
     fourth.add_argument("--macs2path", default="NULL", help="MACS2 executable (default: macs2)")
@@ -286,22 +318,25 @@ def main() -> None:
     fourth.add_argument("--peakslop", type=int, default=500, help="bp to extend peaks on each side (default 500)")
     fourth.add_argument("--peakinput", type=optional_path, help="use supplied BED peaks with at least four columns")
     fourth.add_argument("--blacklist", type=optional_path, help="exclude merged intervals overlapping this BED")
-    fifth.add_argument("--extendreads", type=int, default=120, help="strand-aware read extension in bp")
-    fifth.add_argument("--distcutrangemin", type=float, default=1000, help="lower PET distance for cutoff estimation")
-    fifth.add_argument("--distcutrangemax", type=float, default=100000, help="upper PET distance for cutoff estimation")
-    fifth.add_argument("--biascut", type=float, default=0.05, help="self-ligation bias threshold")
-    fifth.add_argument("--maxinteractingdist", type=float, default=1000000, help="exclusive upper peak-pair distance")
-    fifth.add_argument("--chrominclude", default="NULL", help="comma-separated chromosomes to include in pair grouping")
-    fifth.add_argument("--chromexclude", default="NULL", help="comma-separated chromosomes to exclude from pair grouping")
+    for command in (fifth, model, score):
+        command.add_argument("--extendreads", type=int, default=120, help="strand-aware read extension in bp")
+        command.add_argument("--distcutrangemin", type=float, default=1000, help="lower PET distance for cutoff estimation")
+        command.add_argument("--distcutrangemax", type=float, default=100000, help="upper PET distance for cutoff estimation")
+        command.add_argument("--biascut", type=float, default=0.05, help="self-ligation bias threshold")
+        command.add_argument("--maxinteractingdist", type=float, default=1000000, help="exclusive upper peak-pair distance")
+        command.add_argument("--chrominclude", default="NULL", help="comma-separated chromosomes to include in pair grouping")
+        command.add_argument("--chromexclude", default="NULL", help="comma-separated chromosomes to exclude from pair grouping")
     sixth = commands.add_parser("stage6", help="gzip and verify intermediate files, then remove the originals")
-    for command in (first, second, third, fourth, fifth, sixth):
+    for command in (first, second, third, fourth, fifth, model, score, sixth):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
         command.add_argument("--prefix", default="mango", help="output filename prefix")
     first.set_defaults(run=stage1, stage=1)
     second.set_defaults(run=stage2, stage=2)
     third.set_defaults(run=stage3, stage=3)
     fourth.set_defaults(run=stage4, stage=4)
-    fifth.set_defaults(run=stage5_preprocess, stage=5)
+    fifth.set_defaults(run=stage5, stage=5)
+    model.set_defaults(run=stage5, stage=5)
+    score.set_defaults(run=stage5, stage=5)
     sixth.set_defaults(run=stage6, stage=6)
     args = parser.parse_args()
     if args.command is None:

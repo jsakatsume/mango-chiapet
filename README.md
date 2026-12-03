@@ -1,6 +1,6 @@
 # Mango ChIA-PET
 
-ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。Stage 5 の前処理で相互作用の候補対を集計し、Stage 6 で中間ファイルを圧縮できます。[移植計画と旧版との比較結果](docs/porting-plan.md)
+ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。Stage 5 でピーク対の P 値・Q 値を計算して有意な相互作用を出力し、Stage 6 で中間ファイルを圧縮できます。[移植計画と旧版との比較結果](docs/porting-plan.md)
 
 ## 開発環境
 
@@ -74,7 +74,7 @@ uv run --locked mango-chiapet stage4 \
   --peakinput peaks.bed --peakslop 500 --blacklist blacklist.bed
 ```
 
-この経路で生成するのは slopPeak と集計です。旧版 Stage 5 に続ける場合は、同じ接頭辞の tagAlign を別途用意します。`.stats.txt` の `peaks` は拡張前の件数です。既存ピークに BED ヘッダー行があれば、旧版と同じくこの件数に含みます。`mergedpeaks` は統合・blacklist 適用後の区間数です。最終区間が空なら旧版と同じく終了コード 1 を返します。失敗時には前回成功時の結果を保持します。
+この経路で生成するのは slopPeak と集計です。Stage 5 に続ける場合は、同じ接頭辞の tagAlign を別途用意します。`.stats.txt` の `peaks` は拡張前の件数です。既存ピークに BED ヘッダー行があれば、旧版と同じくこの件数に含みます。`mergedpeaks` は統合・blacklist 適用後の区間数です。最終区間が空なら旧版と同じく終了コード 1 を返します。失敗時には前回成功時の結果を保持します。
 
 ## Stage 5 の前処理
 
@@ -93,11 +93,40 @@ uv run --locked mango-chiapet stage5-preprocess --outdir results/stage5 --prefix
 | `model.distance.txt` | 同一染色体上の PET を距離の対数で50ビンに分け、同鎖数・異鎖数・比・自己ライゲーションのバイアスを記録します。最初にバイアスが 0.05 を下回るビンから求めた閾値は 1,456.3 bp です。 |
 | `model.candidates.tsv` | BEDPE の元の鎖で各端を延長し、両端が重なるピーク対に PET を集計します。ピーク中心間の距離が閾値を超え、上限の 1,000,000 bp 未満となる観測対は47対です。 |
 
-候補対表の先頭11列は旧版の詳細出力と共通です。`peak1`・`peak2` は各ピークの深度、`PETs` はその対を支持する PET 数です。末尾の `depth_product` は2つの深度の積で、次のモデル当てはめに使います。P 値・Q 値・有意判定は今後の実装範囲です。
+候補対表の先頭11列は旧版の詳細出力と共通です。`peak1`・`peak2` は各ピークの深度、`PETs` はその対を支持する PET 数です。末尾の `depth_product` は2つの深度の積で、次のモデル当てはめに使います。
 
 `--extendreads` は両方の重なり判定に使います。距離閾値の推定範囲は `--distcutrangemin`・`--distcutrangemax`（既定 1,000〜100,000 bp、両端を除く）、バイアスの閾値は `--biascut`、候補対の距離上限は `--maxinteractingdist` で指定できます。同鎖・異鎖の両方が入るビンが1つもない場合は旧版と同じく失敗します。両方が入るビンがあってもバイアス条件を満たすビンがなければ、閾値は `NA`、候補は0対です。
 
 候補対の対象は既定で染色体長ファイルの順に並び、名前に `_` を含む染色体を除きます。`--chrominclude` で対象と順序、`--chromexclude` で除外対象をカンマ区切りで指定できます。旧版と同様、明示した除外名が対象染色体に1つもなければ候補は0対です。深度表と距離分布は染色体の選択前に全入力から求めます。
+
+## Stage 5 の背景モデル
+
+`stage5-model` は上記と同じ入力・引数で前処理から2回の当てはめまでをまとめて実行します。ビン数は既定で50、保存済みの旧版との比較例では8です。
+
+```sh
+uv run --locked mango-chiapet stage5-model --outdir results/stage5 --prefix model \
+  --bedtoolsgenome tests/fixtures/stage5/inputs/genome.tsv --numofbins 8
+```
+
+前処理の3表に加え、距離とピーク深度について、観測 PET と全ピーク対のモデル表を各回に出力します（`model.{distance,depth}_{IAB,combo}_model.{1,2}.text` の8本）。この例では可能な65対のうち47対に PET が観測され、初回の当てはめには118 PETを使います。強い1対の26 PETを除いて92 PETで再推定し、47対すべてに2回目のモデルを適用します。
+
+`model.model-predictions.tsv` は候補対名、2回目の4つのスプライン予測値、二項分布の背景確率 `p_binom` を記録します。モデルを作れない入力（候補が4対未満、深度の異なるビンが不足する場合など）では、このモデル専用コマンドは終了コード1を返し、直前の出力を保持します。[合成データと比較条件](reference/README.md#stage-5-の比較基準)
+
+## Stage 5 の相互作用出力
+
+`stage5` は Stage 3・4 の出力から前処理、モデル推定、最終検定をまとめて実行します。上記の合成データでは次のコマンドで全47対と有意1対の詳細を確認できます。
+
+```sh
+uv run --locked mango-chiapet stage5 --outdir results/stage5 --prefix model \
+  --bedtoolsgenome tests/fixtures/stage5/inputs/genome.tsv --numofbins 8 \
+  --reportallpairs TRUE --verboseoutput TRUE
+```
+
+`.interactions.fdr.mango` には `Q < FDR` かつ `PETs >= minPETS` を満たす対が入ります（既定は `--FDR 0.05 --minPETS 2`）。通常はヘッダーなしの8列で、両ピークの BED 座標6列、PET 数、Q 値の順です。`--reportallpairs TRUE` で全観測対の `.interactions.all.mango` を追加し、`--verboseoutput TRUE` で各表を深度・距離・背景確率・P 値を含むヘッダー付き18列にします。
+
+既定の `--corrMethod BH --MHT all` は距離条件を満たす全組合せを検定数とし、`--MHT found` は観測対数を使います。合成例の有意対は26 PETで、検定数65のとき Q は約 `3.76e-24`、検定数47では約 `2.72e-24` です。
+
+深度表と距離分布を保存し、`.stats.txt` に候補数と有意対数を記録します。候補数、候補間距離の種類数、使用ビン数のいずれかが4未満なら正常終了し、通常形式は0バイト、詳細形式はヘッダー1行の相互作用表になります。モデル表8本と各対の背景確率を個別に調べるには `stage5-model` を使います。
 
 ## Stage 6
 
@@ -118,7 +147,7 @@ gzip -dk -- results/tiny_1.same.sam.gz results/tiny_2.same.sam.gz
 uv run --locked mango-chiapet stage3 --outdir results --prefix tiny
 ```
 
-旧版 Stage 5 から再開する場合は、同じ要領で `.tagAlign.gz` を展開し、保存済みの `.rmdup.bedpe` と `_peaks.slopPeak` を合わせて使います。
+Stage 5 から再開する場合は、同じ要領で `.tagAlign.gz` を展開し、保存済みの `.rmdup.bedpe` と `_peaks.slopPeak` を合わせて使います。
 
 ## wheel のビルド
 

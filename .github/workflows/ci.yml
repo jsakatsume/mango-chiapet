@@ -16,6 +16,9 @@ jobs:
         run: |
           uv lock --check --python 3.12
           uv build --wheel --python 3.12
+          uv export --locked --no-dev --no-emit-project -o "$RUNNER_TEMP/mango-deps.txt"
+          python3 -m pip download --require-hashes --only-binary=:all: --python-version 3.12 \
+            -r "$RUNNER_TEMP/mango-deps.txt" -d dist/deps
       - name: Test the installed wheel with the reference Bowtie, MACS2 and BEDTools
         run: |
           image="mango-wheel-tools:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -25,6 +28,6 @@ jobs:
             -v "$GITHUB_WORKSPACE:/checkout:ro" -v "$(command -v uv):/usr/local/bin/uv:ro" \
             "$image" bash -ec '
               uv venv --python /usr/bin/python3.12 /tmp/mango-test
-              uv pip install --no-index --python /tmp/mango-test/bin/python /checkout/dist/*.whl
+              uv pip install --no-index --find-links /checkout/dist/deps --python /tmp/mango-test/bin/python /checkout/dist/*.whl
               /tmp/mango-test/bin/python -I -m unittest discover -v -s /checkout/tests
             '
