@@ -21,7 +21,8 @@
 5. **Stage 3 の Rust 移植（BEDPE・PET 集計は完了）。** 合成6ペアから重複除去前3行、除去後2行を再現し、Stage 1・3 の集計9項目も一致した。別の SAM で行順・行数の違い、同一 QNAME の再出現、逆鎖、片端未マップ、染色体や 1,000 万 bp 区間をまたぐ出力順を照合した。診断用の距離分布 PDF は未移植。[Stage 3 の回帰テスト](../tests/test_stage3.py)
 6. **Stage 4 の Python 移植（完了）。** 旧版と同じ MACS2 2.2.6 と BEDTools 2.30.0 を呼び出す。下記の40ペアで新版 Stage 1〜4 を通した tagAlign と両ピークファイルが旧版とバイト単位で一致した。別の合成 BEDPE 3,600ペアで MACS2 に断片長を推定させ、180件の narrowPeak と slopPeak が旧版と一致した。未ソートの既存ピーク3件は既定の拡張・統合後に2区間、blacklist 適用後に1区間となり、座標・名前・集計とも一致した。全区間除外時は旧版と同じく終了コード 1 になる。[Stage 4 の回帰テスト](../tests/test_stage4.py)
 7. **Stage 6 の Python 移植（完了）。** 合成43ペアの Stage 1〜4 出力を複製し、旧版と新版の Stage 6 を各2回実行した。対象8本の gzip がバイト単位で一致し、各展開結果も元ファイルと一致した。空・欠損・既存アーカイブ破損を含む場合の処理と終了コードも照合した。SAM 2本を復元した新版 Stage 3 は重複除去前後の BEDPE を再現した。tagAlign を復元した旧版 Stage 5 は圧縮前と同じ距離表・相互作用出力を生成した（有意な対は0件）。[Stage 6 の回帰テスト](../tests/test_stage6.py)
-8. **次は Stage 5 の比較基準を作る。** 旧版で有意なピーク対が得られるデータとモデル中間表を保存し、P・Q の比較許容差を決めて統計処理の移植に進む。
+8. **Stage 5 の比較基準（完了）。** 合成122 PET・12ピークで固定版の Stage 5 を2回実行し、ピーク深度、距離分布、モデル表8本、候補47対と有意1対の詳細出力を保存した。P・Q の比較許容差を定め、通常の8列出力が詳細出力の対応列と一致することも確認した。[基準値・数値比較の条件・再生成手順](../reference/README.md#stage-5-の比較基準)
+9. **次は Stage 5 の前処理を移植する。** まずピーク深度、自己ライゲーション距離閾値（1,456.3 bp）、距離フィルタ後の47対の座標・深度・PET数を照合する。これらが一致したら、2回のモデル当てはめ、P・Q、有意判定の順に進む。
 
 Stage 4 への引き継ぎは、20 kb の合成ゲノムに40ペアを集中させて検証した。R1 は 0 始まりの位置 5000〜5039 から各20 bp の逆相補配列、R2 は 5100〜5139 から各20 bp の順配列とし、各端にリンカー A を付けた。新版 Stage 1〜3 の出力を旧版 Stage 4 に渡し、`--gsize 20000 --MACS_shiftsize 100` で実行した。旧版だけの実行と比べ、tagAlign の80行、narrowPeak と slopPeak の各1行がバイト単位で一致した。
 
@@ -70,7 +71,7 @@ Linux x86_64 上で、Git blob のハッシュを照合したソースから旧�
 | 600 | 9000 | 20 | なし / なし |
 | 900 | 8000 | 12 | A / A |
 
-MACS2 によるピーク検出から、有意な相互作用が得られる Stage 5 までの通し実行は未検証。数値比較には、距離とピーク深度に十分なばらつきがあり、有意な対を含む固定データを別に用意する。少数ペアだと旧版が正常に空の結果を返す分岐がある。[Stage 5 の少数ペア処理](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/mango_SRA.R#L795-L874)
+MACS2 によるピーク検出から、有意な相互作用が得られる Stage 5 までの通し実行は未検証。Stage 5 単独の数値比較には、距離とピーク深度にばらつきがあり、有意な対を含む上記の固定データを使う。少数ペアだと旧版が正常に空の結果を返す分岐がある。[Stage 5 の少数ペア処理](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/mango_SRA.R#L795-L874)
 
 ## 最初に構築するコードベースと環境
 
@@ -119,4 +120,4 @@ Ubuntu 24.04／linux-amd64 の Docker イメージを使う。リポジトリの
 | 3. Stage 4・6 | Stage 4 の MACS2・BEDTools 呼び出しと、独立した Stage 6 のアーカイブ処理を Python に移す。 | ピーク検出・既存ピークの両経路でピーク区間が一致。圧縮前後の内容、空ファイル、再実行、アーカイブ後に必要な中間ファイルを復元した段階再開を確認。 |
 | 4. Stage 5 | R 実装と並走して、距離閾値、ビン、2回のモデル当てはめ、二項上側確率、補正の順に置き換える。 | モデル中間表、P・Q、有意な対の集合を照合。PET数と座標は完全一致、P・Q は事前に定めた数値許容差で比較する。極小確率は対数でも確認し、`Q == FDR` と `PETs == minPETS` の採否をテストする。 |
 
-Stage 5 では R の `smooth.spline(spar=.75)` と、`--MHT all` が補正の検定数に全候補対数を使う点が結果に直結する。空結果のケースに加え、非空のモデル中間表と有意な対を旧版で保存してから数値実装を選ぶ。[モデルの当てはめ](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/mango_SRA.R#L873-L953)・[上側確率](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/R/calcP.R)・[補正と最終フィルタ](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/mango_SRA.R#L1006-L1065)
+Stage 5 では R の `smooth.spline(spar=.75)` と、`--MHT all` が補正の検定数に全組合せ数を使う点が結果に直結する。数値実装は保存したモデル中間表と有意な対を使って評価する。[モデルの当てはめ](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/mango_SRA.R#L873-L953)・[上側確率](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/R/calcP.R)・[補正と最終フィルタ](https://github.com/nakatolab/mango_multithreads_wang/blob/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2/mango_SRA.R#L1006-L1065)

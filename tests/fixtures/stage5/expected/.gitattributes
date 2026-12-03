@@ -1,0 +1,2 @@
+# Legacy R writes an unnamed final column in these TSV headers.
+model.*_combo_model.*.text whitespace=-blank-at-eol

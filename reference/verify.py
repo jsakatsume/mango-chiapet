@@ -1,11 +1,13 @@
-"""Compare a legacy Mango run with the committed six-pair fixture."""
+"""Compare legacy Mango outputs with the committed reference fixtures."""
 
 import argparse
 import gzip
 import hashlib
+import math
 import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import tempfile
 
@@ -72,6 +74,63 @@ def check_macs2(work: Path) -> None:
     raise ValueError("MACS2 did not call the synthetic peak at chr1:5100")
 
 
+def check_stage5_table(actual: Path, expected: Path, float_columns: tuple[int, ...]) -> None:
+    rows = actual.read_text().splitlines()
+    reference = expected.read_text().splitlines()
+    if len(rows) != len(reference):
+        raise ValueError(f"{actual.name}: expected {len(reference)} rows, got {len(rows)}")
+    for line, (row, target) in enumerate(zip(rows, reference), 1):
+        if row == target:
+            continue
+        values, targets = row.split("\t"), target.split("\t")
+        if len(values) != len(targets):
+            raise ValueError(f"{actual.name} line {line}: expected {len(targets)} columns")
+        for column, (value, wanted) in enumerate(zip(values, targets)):
+            if value == wanted:
+                continue
+            if line > 1 and column in float_columns and wanted not in ("NA", "Inf", "-Inf"):
+                x, y = float(value), float(wanted)
+                if 0 < y < 1e-12:
+                    if x > 0 and abs(math.log10(x) - math.log10(y)) <= 1e-8:
+                        continue
+                elif math.isclose(x, y, rel_tol=1e-8, abs_tol=0.0):
+                    continue
+            raise ValueError(f"{actual.name} line {line}, column {column + 1}: expected {wanted}, got {value}")
+
+
+def check_stage5(driver: Path, work: Path) -> None:
+    fixture = FIXTURE.parent / "stage5"
+    for entry in (fixture / "inputs.sha256").read_text().splitlines():
+        digest, name = entry.split()
+        if hashlib.sha256((fixture / name).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Stage 5 input checksum mismatch: {name}")
+    output = shutil.copytree(fixture / "inputs", work / "stage5")
+    result = subprocess.run(
+        ["Rscript", "--vanilla", str(driver), "--stages", "5", "--threads", "1", "--outdir", ".",
+         "--prefix", "model", "--bedtoolsgenome", "genome.tsv", "--numofbins", "8",
+         "--reportallpairs", "TRUE", "--verboseoutput", "TRUE"],
+        cwd=output, stdout=subprocess.PIPE, text=True, check=True,
+    )
+    if '[1] "self-ligation cutoff = 1456.3"' not in result.stdout.splitlines():
+        raise ValueError(f"Unexpected Stage 5 self-ligation cutoff:\n{result.stdout}")
+    counts = (output / "model.stats.txt").read_text().split("Results:\n", 1)[1].strip().splitlines()
+    if sorted(counts) != ["putative interactions : 47", "significant interactions : 1"]:
+        raise ValueError(f"Unexpected Stage 5 interaction counts: {counts}")
+
+    tables = {
+        "model_peaks.slopPeak.depth": (),
+        "model.distance.txt": (0, 3, 4),
+        "model.interactions.all.mango": tuple(range(11, 18)),
+        "model.interactions.fdr.mango": tuple(range(11, 18)),
+    }
+    for axis in ("distance", "depth"):
+        for population in ("IAB", "combo"):
+            for fit in (1, 2):
+                tables[f"model.{axis}_{population}_model.{fit}.text"] = (0, 2)
+    for name, float_columns in tables.items():
+        check_stage5_table(output / name, fixture / "expected" / name, float_columns)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("driver", nargs="?", type=Path, default=Path("/opt/mango/src/mango_SRA.R"))
@@ -80,4 +139,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="mango-reference-") as tmp:
         check_mango(driver, Path(tmp))
         check_macs2(Path(tmp))
-    print("Mango Stage 1–3 outputs, invalid read ID and MACS2 peak verified.")
+        check_stage5(driver, Path(tmp))
+    print("Mango Stage 1–3 outputs, invalid read ID, MACS2 peak and Stage 5 models/interactions verified.")
