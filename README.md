@@ -1,6 +1,6 @@
 # Mango ChIA-PET
 
-ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。[移植計画と旧版との比較結果](docs/porting-plan.md)
+ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。解析後は Stage 6 で中間ファイルを圧縮できます。[移植計画と旧版との比較結果](docs/porting-plan.md)
 
 ## 開発環境
 
@@ -75,6 +75,27 @@ uv run --locked mango-chiapet stage4 \
 ```
 
 この経路で生成するのは slopPeak と集計です。旧版 Stage 5 に続ける場合は、同じ接頭辞の tagAlign を別途用意します。`.stats.txt` の `peaks` は拡張前の件数です。既存ピークに BED ヘッダー行があれば、旧版と同じくこの件数に含みます。`mergedpeaks` は統合・blacklist 適用後の区間数です。最終区間が空なら旧版と同じく終了コード 1 を返します。失敗時には前回成功時の結果を保持します。
+
+## Stage 6
+
+中間ファイルを使う解析が終わったら、同じ出力先と接頭辞で実行します。必要な外部コマンドは GNU `gzip` です。
+
+```sh
+uv run --locked mango-chiapet stage6 --outdir results --prefix tiny
+```
+
+圧縮対象は `tiny_{1,2}.{same,chim}.fastq` の4本、`tiny_{1,2}.same.sam` の2本、`tiny.bedpe`、`tiny.tagAlign` です。`tiny.rmdup.bedpe`、ピーク、集計、相互作用の結果はそのまま残ります。
+
+各ファイルを同じファイルシステム上で圧縮し、`gzip -t` が成功してから `.gz` を配置して元ファイルを削除します。空の元ファイルは残します。元ファイルと `.gz` が両方あれば、空でない元ファイルを優先します。`.gz` だけなら再検証し、両方ともなければスキップします。失敗したファイルがあっても残りを処理し、最後に終了コード 1 と対象のパスを返します。原因を解消した後は同じコマンドを再実行できます。
+
+たとえば Stage 3 から再開するには、両端の SAM を展開します。`-k` を付けると圧縮版も手元に残ります。
+
+```sh
+gzip -dk -- results/tiny_1.same.sam.gz results/tiny_2.same.sam.gz
+uv run --locked mango-chiapet stage3 --outdir results --prefix tiny
+```
+
+旧版 Stage 5 から再開する場合は、同じ要領で `.tagAlign.gz` を展開し、保存済みの `.rmdup.bedpe` と `_peaks.slopPeak` を合わせて使います。
 
 ## wheel のビルド
 

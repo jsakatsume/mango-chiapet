@@ -2,12 +2,14 @@ import argparse
 import fcntl
 import os
 import subprocess
+from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import _core
 from .stage4 import build_tagalign, call_peaks, count_supplied_peaks, extend_peaks
+from .stage6 import archive_intermediates
 
 
 def boolean(value: str) -> bool:
@@ -51,12 +53,18 @@ def merge_pet_counts(source, dest, counts):
     source.write_text(header + marker + rows + (separator + footer if separator else "\n"))
 
 
-def publish(files, outdir, inputs, *, stats=None):
-    # Serialize publication by cooperating CLI processes and check that the
-    # input files we read are still the ones on disk.
+@contextmanager
+def locked_output_directory(outdir):
     fd = os.open(outdir, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def publish(files, outdir, inputs, *, stats=None):
+    with locked_output_directory(outdir):
         input_paths = set()
         for path, previous in inputs.items():
             current = path.stat()
@@ -90,8 +98,6 @@ def publish(files, outdir, inputs, *, stats=None):
                 else:
                     dest.unlink()
             raise
-    finally:
-        os.close(fd)
 
 
 def stage1(args):
@@ -215,6 +221,14 @@ def optional_path(value: str):
     return None if value == "NULL" else Path(value)
 
 
+def stage6(args):
+    if not args.outdir.exists():
+        print(f"Stage 6 source directory not found, skipping: {args.outdir}")
+        return
+    with locked_output_directory(args.outdir):
+        archive_intermediates(args.outdir, args.prefix)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="mango-chiapet",
@@ -251,13 +265,15 @@ def main() -> None:
     fourth.add_argument("--peakslop", type=int, default=500, help="bp to extend peaks on each side (default 500)")
     fourth.add_argument("--peakinput", type=optional_path, help="use supplied BED peaks with at least four columns")
     fourth.add_argument("--blacklist", type=optional_path, help="exclude merged intervals overlapping this BED")
-    for command in (first, second, third, fourth):
+    sixth = commands.add_parser("stage6", help="gzip and verify intermediate files, then remove the originals")
+    for command in (first, second, third, fourth, sixth):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
         command.add_argument("--prefix", default="mango", help="output filename prefix")
     first.set_defaults(run=stage1, stage=1)
     second.set_defaults(run=stage2, stage=2)
     third.set_defaults(run=stage3, stage=3)
     fourth.set_defaults(run=stage4, stage=4)
+    sixth.set_defaults(run=stage6, stage=6)
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
