@@ -109,3 +109,166 @@ LC_ALL=C TZ=UTC Rscript --vanilla "$MANGO_DRIVER" --stages 1 --threads 1 \
 sed '1,/^Results:$/d' outputs/rep1.stats.txt > outputs/counts.txt
 sha256sum -c "$PROJECT/reference/encode-rep1-stage1.sha256"
 ```
+
+## ENCSR404FPI 反復1の Stage 2 比較基準
+
+上記の `same` 13ペアを、固定した旧版と移植版（`dd5bd6d`、CPython 3.12.3 用 wheel）に入力した。公開データのアセンブリ GRCh38 に合わせ、互換性比較用に共用サーバーの `/work/Database/bowtie-indexes/UCSC-hg38` を選んだ。`bowtie-inspect -n` で確認した参照配列は chr1〜22、chrX、chrY、chrM の25本。両実装とも Bowtie 1.3.1、1スレッド、`--shortreads TRUE`（完全一致、`-v 0 -m 1`）で各端を独立にマッピングし、Phred+33 を検出した。SAM のソートには GNU sort 9.4 と `LC_ALL=C` を使用した。[インデックス6ファイルの SHA-256](ucsc-hg38-bowtie1.sha256)
+
+| 端 | 入力リード | 一意にマップ | 未マップ | 複数箇所にマップ | SAM 行数 |
+|---|---:|---:|---:|---:|---:|
+| R1 | 13 | 6 | 3 | 4 | 9 |
+| R2 | 13 | 6 | 6 | 1 | 12 |
+
+SAM は未マップの行（FLAG 4）を含み、複数箇所にマップしたリードは `-m 1` で省かれる。両端とも一意にマップされたのは4ペア。旧版と移植版で Bowtie の件数がすべて一致し、ソート済み SAM 2本もそれぞれバイト単位で一致した。共用サーバーには照合済みの SAM を `data/local/ENCSR404FPI/rep1-stage2-10000/outputs/` に、両実装の実行ログをその親ディレクトリに保存した。[SAM の SHA-256](encode-rep1-stage2.sha256)
+
+### Stage 2 の再生成と照合
+
+固定版の依存ツールと wheel の `mango-chiapet` が使える環境で、上と同じ `PROJECT`・`MANGO_DRIVER` を設定し、空の作業ディレクトリから Bash で実行する。
+
+```bash
+set -e
+export LC_ALL=C TZ=UTC
+stage1="$PROJECT/data/local/ENCSR404FPI/rep1-stage1-10000"
+index_dir=/work/Database/bowtie-indexes
+ref="$index_dir/UCSC-hg38"
+(cd "$stage1" && sha256sum -c "$PROJECT/reference/encode-rep1-stage1.sha256")
+(cd "$index_dir" && sha256sum -c "$PROJECT/reference/ucsc-hg38-bowtie1.sha256")
+mkdir legacy port
+for out in legacy port; do
+  cp "$stage1"/outputs/rep1_{1,2}.same.fastq "$out/"
+done
+Rscript --vanilla "$MANGO_DRIVER" --stages 2 --prefix rep1 --outdir legacy \
+  --bowtieref "$ref" --shortreads TRUE --threads 1 > legacy.log 2>&1
+mango-chiapet stage2 --prefix rep1 --outdir port \
+  --bowtieref "$ref" --shortreads TRUE --threads 1 > port.log 2>&1
+for out in legacy port; do
+  (cd "$out" && sha256sum -c "$PROJECT/reference/encode-rep1-stage2.sha256")
+  grep -E '^# reads|^Reported ' "$out.log" > "$out/counts.txt"
+done
+diff -u legacy/counts.txt port/counts.txt
+for mate in 1 2; do
+  cmp "legacy/rep1_${mate}.same.sam" "port/rep1_${mate}.same.sam"
+done
+```
+
+## ENCSR404FPI 反復1の Stage 3 比較基準
+
+上記で照合した SAM（R1 は9行、R2 は12行）を固定した旧版と移植版（`dd5bd6d`、CPython 3.12.3 用 wheel）でそれぞれ処理した。重複除去前の `rep1.bedpe` と除去後の `rep1.rmdup.bedpe` は各6行で、旧版と移植版で座標・鎖・リード名・行順を含めバイト単位で一致した。診断用の距離分布 PDF は旧版のみが生成する。
+
+| Stage 3 の集計項目 | 旧版・移植版の PET 数 |
+|---|---:|
+| aligned PETs | 6 |
+| duplicate PETs | 0 |
+| interchromosomal PETs | 3 |
+| intrachromosomal PETs | 3 |
+| nonduplicate PETs | 6 |
+
+Stage 2 に入った13ペアのうち、両方の SAM に行があるのは8ペア。両端未マップの2ペアを除き、両端が一意にマップした4ペア（同一染色体3、異なる染色体1）と、片端だけマップした2ペアが BEDPE に残った。旧版は両端の染色体名が異なる行を `interchromosomal PETs` に数えるため、この3件には未マップ端の染色体名が `*` の2件が含まれる。
+
+照合済みの BEDPE 2本と集計5行（`counts.txt`）は `data/local/ENCSR404FPI/rep1-stage3-10000/outputs/` に、旧版と移植版の実行ログはその親ディレクトリに保存した。[BEDPE と集計の SHA-256](encode-rep1-stage3.sha256)
+
+### Stage 3 の再生成と照合
+
+Stage 2 と同じ環境で、空の作業ディレクトリから Bash で実行する。`counts.txt` には各実装の `Results:` に続く行を取り出す。
+
+```bash
+set -e
+export LC_ALL=C TZ=UTC
+stage2="$PROJECT/data/local/ENCSR404FPI/rep1-stage2-10000/outputs"
+(cd "$stage2" && sha256sum -c "$PROJECT/reference/encode-rep1-stage2.sha256")
+mkdir legacy port
+for out in legacy port; do
+  cp "$stage2"/rep1_{1,2}.same.sam "$out/"
+done
+Rscript --vanilla "$MANGO_DRIVER" --stages 3 --outdir legacy --prefix rep1 --threads 1 > legacy.log 2>&1
+mango-chiapet stage3 --outdir port --prefix rep1 > port.log 2>&1
+for out in legacy port; do
+  awk 'found {print} /^Results:$/ {found=1}' "$out/rep1.stats.txt" > "$out/counts.txt"
+  (cd "$out" && sha256sum -c "$PROJECT/reference/encode-rep1-stage3.sha256")
+done
+for file in rep1.bedpe rep1.rmdup.bedpe counts.txt; do
+  cmp "legacy/$file" "port/$file"
+done
+```
+
+## ENCSR404FPI 反復1の Stage 4 比較基準
+
+Stage 3 の6ペアから生成した tagAlign は旧版・移植版ともに10行で、座標・反転後の鎖・リード名・行順まで一致した。両端マップの4ペアから8行、片端マップの2ペアから2行を出力した。
+
+入力を広げた比較でも、同じ反復の先頭から元の順に FASTQ を抜き出し、Stage 1 のリンカーと長さ条件、Stage 2 の hg38 インデックスと完全一致条件を維持した。Stage 4 は MACS2 2.2.6、BEDTools 2.30.0、`--gsize hs --MACS_qvalue 0.05 --peakslop 500`、blacklist なし。断片長は MACS2 の既定の自動推定と、検証用に `--MACS_shiftsize 147` を明示した条件で比較した。
+
+| 入力ペア数 | 長さ条件を通った same ペア | 重複除去後の PET | tagAlign 行数 | 自動推定に使えるピーク対 | 147 bp 固定で検出したピーク |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 13 | 6 | 10 | 0 | 0 |
+| 1,000,000 | 846 | 418 | 696 | 0 | 0 |
+| 10,000,000 | 8,486 | 3,839 | 6,407 | 0 | 0 |
+| 50,000,000 | 42,874 | 16,377 | 27,244 | 0 | 0 |
+
+両実装で同じ tagAlign を確認した。自動推定では MACS2 がモデル作成中に終了コード1を返した。147 bp固定では MACS2 は完走し、narrowPeak は0件だった。どちらの条件でも Stage 4 の終了コードは両版とも1。固定長で旧版は空のピークファイルを残し、移植版は失敗時のファイルを公開しない。tagAlign の照合には旧版 CLI が残したファイルと、インストール済み wheel の `build_tagalign` が同じ BEDPE から生成したファイルを使った。入力を広げた3条件では Stage 1 の FASTQ 4本、Stage 2 の SAM 2本、Stage 3 の BEDPE 2本もそれぞれバイト単位で、Stage 1・3 の PET 集計9項目は数値で照合した。
+
+既存ピークを入力する経路も、反復1の公開 broadPeak `ENCFF898PDK` を使って別途照合した。47,567区間を両側500 bpずつ拡張して統合すると32,157区間になり、全行の座標・名前・順序と集計2項目が一致した。展開後の入力 BED の SHA-256 は `973967f423c2c79d5aff6c2da230267168d6a90c0a429eef420f57f77c54c9e1`。
+
+### 保存済み BEDPE からの再生成と照合
+
+比較に使った染色体長、各サブセットの tagAlign、拡大した3条件の BEDPE・集計、公開ピークの統合結果と実行ログは共用サーバーの `data/local/ENCSR404FPI/rep1-stage4/` に保存した。以下は5,000万ペアの検出結果と、公開ピークの統合結果を再生成する例。Stage 2 と同じ環境を使い、wheel をインストールした仮想環境を有効にして空の作業ディレクトリから実行する。[比較ファイルの SHA-256](encode-rep1-stage4.sha256)
+
+```bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+data="$PROJECT/data/local/ENCSR404FPI"
+saved="$data/rep1-stage4"
+(cd "$saved" && sha256sum -c "$PROJECT/reference/encode-rep1-stage4.sha256")
+bowtie-inspect -s /work/Database/bowtie-indexes/UCSC-hg38 | awk -F '\t' '/^Sequence-/ {print $2 "\t" $3}' > genome.tsv
+cmp genome.tsv "$saved/genome.tsv"
+common=(--prefix rep1 --bedtoolsgenome "$PWD/genome.tsv")
+mkdir legacy port
+for out in legacy port; do cp "$saved/50000000/rep1.rmdup.bedpe" "$out/"; done
+old4() { Rscript --vanilla "$MANGO_DRIVER" --stages 4 --outdir legacy "${common[@]}" "$@"; }
+new4() { mango-chiapet stage4 --outdir port "${common[@]}" "$@"; }
+for run in old4 new4; do
+  rc=0; "$run" > "$run-default.log" 2>&1 || rc=$?
+  test "$rc" = 1
+  grep -F 'number of paired peaks: 0' "$run-default.log"
+  rc=0; "$run" --MACS_shiftsize 147 > "$run-147.log" 2>&1 || rc=$?
+  test "$rc" = 1
+done
+grep -F 'MACS2 produced no peaks' old4-147.log
+grep -F 'MACS2 called no peaks' new4-147.log
+python -I -c 'from pathlib import Path; from mango_chiapet.stage4 import build_tagalign; build_tagalign(Path("port/rep1.rmdup.bedpe"), Path("port/rep1.tagAlign"))'
+cmp legacy/rep1.tagAlign port/rep1.tagAlign
+cmp legacy/rep1.tagAlign "$saved/50000000/rep1.tagAlign"
+gzip -dc "$data/fastq/../ENCODE_processed/peaks/ENCFF898PDK.bed.gz" > ENCFF898PDK.bed
+old4 --peakinput "$PWD/ENCFF898PDK.bed"
+new4 --peakinput "$PWD/ENCFF898PDK.bed"
+cmp legacy/rep1_peaks.slopPeak port/rep1_peaks.slopPeak
+cmp legacy/rep1_peaks.slopPeak "$saved/supplied/rep1_peaks.slopPeak"
+```
+
+### 拡大した FASTQ から Stage 3 までを再生成する
+
+Stage 2 と同じ環境で、空の一時作業ディレクトリから実行する。以下は先頭100万ペアの例。`n` に `10000000` または `50000000` を指定すると、同じ手順で大きいサブセットを取り出せる。5,000万ペアの展開済み入力2本だけで約35 GiBを使用する。[展開済み FASTQ の SHA-256](encode-rep1-stage4-inputs.sha256)
+
+```bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+n=1000000
+ref=/work/Database/bowtie-indexes/UCSC-hg38
+mkdir -p "$n"/{inputs,legacy,port}
+for acc in ENCFF423AMD ENCFF586HSW; do
+  head -n "$((4*n))" < <(gzip -dc "$PROJECT/data/local/ENCSR404FPI/fastq/$acc.fastq.gz") > "$n/inputs/$acc.fastq"
+done
+awk -v p="$n/inputs/" 'index($2,p)==1' "$PROJECT/reference/encode-rep1-stage4-inputs.sha256" | sha256sum -c -
+(cd "$(dirname "$ref")" && sha256sum -c "$PROJECT/reference/ucsc-hg38-bowtie1.sha256")
+cd "$n"
+s1=(--fastq1 inputs/ENCFF423AMD.fastq --fastq2 inputs/ENCFF586HSW.fastq
+    --linkerA CGCGATATCTTATCTGACT --linkerB AGTCAGATAAGATATCGCG
+    --singlelinker FALSE --keepempty FALSE --minlength 15 --maxlength 151)
+s2=(--bowtieref "$ref" --shortreads TRUE --threads 1)
+Rscript --vanilla "$MANGO_DRIVER" --stages 1:3 --outdir legacy --prefix rep1 "${s1[@]}" "${s2[@]}"
+mango-chiapet stage1 --outdir port --prefix rep1 "${s1[@]}"
+mango-chiapet stage2 --outdir port --prefix rep1 "${s2[@]}"
+mango-chiapet stage3 --outdir port --prefix rep1
+for f in rep1_{1,2}.{same.fastq,chim.fastq,same.sam} rep1.bedpe rep1.rmdup.bedpe; do
+  cmp "legacy/$f" "port/$f"
+done
+```
