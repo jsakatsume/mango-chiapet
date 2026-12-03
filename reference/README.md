@@ -380,3 +380,78 @@ for source in (Path("chr13/legacy"), Path("noY/diagnostic")):
         check_stage5_table(port / table.name, table, tuple(range(11, 18)))
 PY
 ```
+
+## ENCSR404FPI 反復1の Stage 6 アーカイブと復元
+
+反復1の先頭1万ペアから得た FASTQ 4本（`same` 13ペア、`chim` 1,444ペア）、SAM 2本（R1 は9行、R2 は12行）、重複除去前の BEDPE（6行）、tagAlign（10行）を使った。保存済みの入力を Stage 1〜4 の SHA-256 で確認し、ファイル名と更新時刻を保って旧版用と移植版用に複製した。固定版の R ドライバーと CPython 3.12.3 用の移植版 wheel 0.1.0 から、同じ GNU gzip 1.12 を呼び出した。
+
+| 操作 | 旧版と移植版で確認した結果 |
+|---|---|
+| Stage 6 の初回実行 | 両版とも終了コード0。対象8本を圧縮して作業用の非圧縮ファイルを削除した。全8本で gzip 自体が両版でバイト単位で一致し、各ファイルは `gzip -t` に合格、展開内容も元と一致した。 |
+| 同じディレクトリでの再実行 | 両版とも8本を圧縮済みと報告し、終了コード0。gzip の SHA-256、inode、変更時刻（ctime）は初回直後と一致した。圧縮対象外の `rep1.rmdup.bedpe` は初回・再実行後とも元と一致した。 |
+| SAM 復元後の Stage 3 | 各版の gzip から SAM 2本を空の再開用ディレクトリに展開した。復元した SAM は Stage 2 の基準と一致し、Stage 3 は両版とも終了コード0。重複除去前後の BEDPE は各6行で保存済みの基準とバイト単位で一致した。PET 集計もマップ6、重複0、染色体間3、染色体内3、重複除去後6で一致した。 |
+
+共用サーバーには初回・再実行・再開のログを `data/local/ENCSR404FPI/rep1-stage6-10000/` に保存した。圧縮バイト列の基準は旧版が初回に生成した8本から採った。[gzip の SHA-256](encode-rep1-stage6.sha256)
+
+### アーカイブと復元の再現手順
+
+Stage 3 の照合と同じ環境で、`PROJECT` と `MANGO_DRIVER` に絶対パスを指定し、空の作業ディレクトリから Bash で実行する。gzip ヘッダーは元ファイルの更新時刻を秒単位で含むため、`touch` で作業用コピーに検証時の値を設定する。
+
+```bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+saved="$PROJECT/data/local/ENCSR404FPI"
+stage3="$saved/rep1-stage3-10000/outputs"
+inputs=("$saved"/rep1-stage1-10000/outputs/rep1_{1,2}.{same,chim}.fastq
+        "$saved"/rep1-stage2-10000/outputs/rep1_{1,2}.same.sam
+        "$stage3/rep1.bedpe" "$saved/rep1-stage4/10000/rep1.tagAlign")
+
+for out in legacy port; do
+  mkdir -p "$out/resume"
+  cp --preserve=timestamps "${inputs[@]}" "$stage3/rep1.rmdup.bedpe" "$out/"
+  if [[ $out == legacy ]]; then
+    archive=(Rscript --vanilla "$MANGO_DRIVER" --threads 1 --stages 6)
+    resume=(Rscript --vanilla "$MANGO_DRIVER" --threads 1 --stages 3)
+  else
+    archive=(mango-chiapet stage6)
+    resume=(mango-chiapet stage3)
+  fi
+  (
+    cd "$out"
+    # 中間ファイルを再生成した場合も gzip ヘッダーの更新時刻を再現する。
+    touch -m -d @1796281696 rep1_{1,2}.{same,chim}.fastq
+    touch -m -d @1796287740 rep1_{1,2}.same.sam
+    touch -m -d @1796287896 rep1.bedpe
+    touch -m -d @1796288539 rep1.tagAlign
+    "${archive[@]}" --prefix rep1 --outdir . > archive.log 2>&1
+    test "$(grep -c 'Stage 6 archived and removed source:' archive.log)" -eq 8
+    for source in "${inputs[@]}"; do
+      name=${source##*/}
+      test ! -e "$name"
+      gzip -t "$name.gz"
+      gzip -cd "$name.gz" | cmp - "$source"
+    done
+    cmp rep1.rmdup.bedpe "$stage3/rep1.rmdup.bedpe"
+    sha256sum -c "$PROJECT/reference/encode-rep1-stage6.sha256"
+    stat -c '%n %i %z' *.gz > first.stat
+
+    "${archive[@]}" --prefix rep1 --outdir . > rerun.log 2>&1
+    test "$(grep -c 'Stage 6 already archived:' rerun.log)" -eq 8
+    sha256sum -c "$PROJECT/reference/encode-rep1-stage6.sha256"
+    stat -c '%n %i %z' *.gz | cmp - first.stat
+    cmp rep1.rmdup.bedpe "$stage3/rep1.rmdup.bedpe"
+
+    for mate in 1 2; do
+      sam="rep1_${mate}.same.sam"
+      gzip -cd "$sam.gz" > "resume/$sam"
+    done
+    cd resume
+    sha256sum -c "$PROJECT/reference/encode-rep1-stage2.sha256"
+    "${resume[@]}" --prefix rep1 --outdir . > stage3.log 2>&1
+    awk 'found {print} /^Results:$/ {found=1}' rep1.stats.txt > counts.txt
+    sha256sum -c "$PROJECT/reference/encode-rep1-stage3.sha256"
+    for f in rep1.bedpe rep1.rmdup.bedpe counts.txt; do cmp "$f" "$stage3/$f"; done
+  )
+done
+for gz in legacy/*.gz; do cmp "$gz" "port/${gz##*/}"; done
+```
