@@ -38,7 +38,19 @@ def input_pairs(args):
     return pairs
 
 
-def publish(files, outdir, inputs):
+def merge_pet_counts(source, dest, counts):
+    text = dest.read_text() if dest.exists() else "Results:\n"
+    header, marker, body = text.partition("Results:\n")
+    if not marker:
+        raise ValueError(f"missing Results section in {dest}")
+    previous, separator, footer = body.partition("\n\n")
+    merged = dict(line.split(" : ", 1) for line in previous.splitlines())
+    merged.update(counts)
+    rows = "\n".join(f"{key} : {merged[key]}" for key in sorted(merged))
+    source.write_text(header + marker + rows + (separator + footer if separator else "\n"))
+
+
+def publish(files, outdir, inputs, *, stats=None):
     # Serialize publication by cooperating CLI processes and check that the
     # input files we read are still the ones on disk.
     fd = os.open(outdir, os.O_RDONLY | os.O_DIRECTORY)
@@ -52,6 +64,9 @@ def publish(files, outdir, inputs):
             input_paths.add(path.resolve())
         backups = {}
         replaced = []
+        if stats is not None:
+            source_stats, dest_stats, counts = stats
+            files = [*files, (source_stats, dest_stats)]
         for source, dest in files:
             if dest.resolve() in input_paths:
                 raise ValueError(f"output would overwrite an input: {dest}")
@@ -61,6 +76,8 @@ def publish(files, outdir, inputs):
                 backup = source.with_suffix(".backup")
                 os.link(dest, backup)
                 backups[dest] = backup
+        if stats is not None:
+            merge_pet_counts(source_stats, dest_stats, counts)
         try:
             for source, dest in files:
                 source.replace(dest)
@@ -142,6 +159,24 @@ def stage2(args):
         publish(files, outdir, inputs)
 
 
+def stage3(args):
+    outdir = args.outdir.absolute()
+    sams = [outdir / f"{args.prefix}_{mate}.same.sam" for mate in (1, 2)]
+    inputs = {path: path.stat() for path in sams}
+    with TemporaryDirectory(dir=outdir, prefix=".mango-stage3-") as temporary:
+        directory = Path(temporary)
+        values = _core.build_bedpe(*sams, directory)
+        keys = ("aligned PETs", "duplicate PETs", "interchromosomal PETs",
+                "intrachromosomal PETs", "nonduplicate PETs")
+        counts = dict(zip(keys, values, strict=True))
+        files = [(directory / "raw.bedpe", outdir / f"{args.prefix}.bedpe"),
+                 (directory / "unique.bedpe", outdir / f"{args.prefix}.rmdup.bedpe")]
+        publish(files, outdir, inputs,
+                stats=(directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts))
+    for key, value in counts.items():
+        print(f"{key} : {value}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="mango-chiapet",
@@ -167,11 +202,13 @@ def main() -> None:
     second.add_argument("--shortreads", type=boolean, nargs="?", const=True, default=True,
                         help="use exact alignments for short reads (default TRUE)")
     second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")
-    for command in (first, second):
+    third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates")
+    for command in (first, second, third):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
         command.add_argument("--prefix", default="mango", help="output filename prefix")
     first.set_defaults(run=stage1, stage=1)
     second.set_defaults(run=stage2, stage=2)
+    third.set_defaults(run=stage3, stage=3)
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()

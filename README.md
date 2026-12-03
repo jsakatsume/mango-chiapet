@@ -1,6 +1,6 @@
 # Mango ChIA-PET
 
-ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングして SAM を出力します。後続ステージの移植順と旧版との比較結果は[移植計画](docs/porting-plan.md)にまとめています。
+ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻し、PCR 重複除去前後の BEDPE を出力します。[移植計画と旧版との比較結果](docs/porting-plan.md)
 
 ## 開発環境
 
@@ -40,6 +40,20 @@ uv run --locked mango-chiapet stage2 \
 `tiny_{1,2}.same.fastq` を片端ずつマッピングし、GNU sort で並べたヘッダーなしの `tiny_{1,2}.same.sam` を保存します。既定は短鎖向けの完全一致（`-v 0`）で、`--shortreads FALSE` は旧版の長鎖設定（`-n 2 -l 50 --best`）を使います。`--threads` の既定は1です。Bowtie の実行ファイルは `--bowtiepath` で指定できます。
 
 品質スコア形式は旧版に合わせ、各 mate の先頭最大1万件の FASTQ ヘッダーから選びます。ヘッダーに `0` があれば Phred+33、なければ `=` があり `A` がない場合に Solexa、それ以外は Phred+64 です。両端の処理が成功してから SAM を配置するため、失敗時には既存の SAM 2本を保持します。
+
+## Stage 3
+
+Stage 2 のヘッダーなし SAM 2本を読み込みます。出力ディレクトリと接頭辞は Stage 2 と同じものを指定します。
+
+```sh
+uv run --locked mango-chiapet stage3 --outdir results --prefix tiny
+```
+
+正規化したリード名（QNAME）で両端を照合し、R2 の出現順で `tiny.bedpe` を書き出します。片側の SAM にしか行がないペアと両端未マップのペアは除きます。両方の行があり片端だけ未マップなら、マップされた端を先にして残します。座標は 0 始まり、終了位置は開始位置に SAM の配列長を加えた値です。
+
+両端の染色体と開始座標が一致するペアのうち、最初の1件を `tiny.rmdup.bedpe` に残します。旧版と同じく、最初の端の染色体と 1,000 万 bp 区間でまとめ、区間が初めて現れた順に出力します。このファイルを旧版 Stage 4 に渡せます。
+
+`tiny.stats.txt` には Stage 3 の PET 集計5項目を記録し、既存の Stage 1 集計も保持します。合成6ペアの例では BEDPE は3行、うち重複1件を除いた2行が残ります。旧版の診断用 PET 距離分布 PDF は未移植です。
 
 ## wheel のビルド
 

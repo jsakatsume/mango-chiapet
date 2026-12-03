@@ -10,7 +10,7 @@
 | Python・Rust の基盤 | CPython 3.12／Linux x86_64 用の wheel 0.1.0 を生成した。新しい仮想環境にその wheel をインストールし、CLI のヘルプ表示と Rust 拡張の読み込みの2テストに合格した。[開発・ビルド手順](../README.md) |
 | 参照用 Docker 環境 | 作業専用の rootless BuildKit で新規ビルドしたイメージ内で、合成6ペアの Stage 1〜3、ID 不一致時の停止、MACS2 単体のピーク検出を確認した。GitHub Actions での実行は未確認。[イメージ ID と検証結果](../reference/README.md#2026-12-03-の検証記録) |
 | 実データの準備 | ENCODE の HUVEC CTCF ChIA-PET（ENCSR404FPI、3反復）を共用サーバーの `data/local/ENCSR404FPI/fastq` から参照できる。反復1の先頭1万ペアで旧版 Stage 1 の比較基準を作成した。[設定・件数・再生成手順](../reference/README.md#encsr404fpi-反復1の-stage-1-比較基準) |
-| 解析処理の移植 | Rust 版 Stage 1 と Python 版 Stage 2 を実装。Stage 1 は合成6ペアと ENCODE 1万ペア、Stage 2 は合成データで旧版と照合した。[実行方法](../README.md#stage-1) |
+| 解析処理の移植 | Stage 1・3 は Rust、Stage 2 は Python で実装した。合成 FASTQ から旧版 Stage 4 のピークまで照合した。ENCODE 1万ペアでの照合は Stage 1 まで。[実行方法](../README.md#stage-1) |
 
 ### 直近の作業と完了条件
 
@@ -18,7 +18,12 @@
 2. **実データの Stage 1 比較基準（完了）。** 反復1の先頭1万ペアについて、旧版の2回の実行で分類件数と出力4本の FASTQ が一致した。入力・集計・出力の [SHA-256](../reference/encode-rep1-stage1.sha256) を保存した。
 3. **Stage 1 の Rust 移植（完了）。** 合成6ペア・ENCODE 1万ペアの双方で4本の FASTQ がバイト単位で一致し、フィルタ前の分類件数も一致した。合成データでは Rust の出力から旧版の Stage 2・3 を実行し、重複除去前後の BEDPE（3行・2行）も一致した。[比較テスト](../tests/test_stage1.py)
 4. **Stage 2 の Python 移植（完了）。** 合成6ペアで Rust 版 Stage 1 と Python 版 Stage 2 を続けて実行し、両 mate の SAM が旧版とバイト単位で一致した。この SAM を旧版 Stage 3 に渡した重複除去前後の BEDPE（3行・2行）も一致した。別の合成6ペアで逆鎖・未マップ・複数箇所へのマップ・ミスマッチ・異なる品質スコア形式を含め、短鎖／長鎖と1／2スレッドの4条件でも両 SAM が旧版と一致した。片端が複数箇所にマップされると、その端の SAM 行は省かれ、一意にマップされた mate の行が残る。[Stage 2 の回帰テスト](../tests/test_stage2.py)
-5. **Stage 3 を Rust に移植する。** SAM の QNAME 照合、BEDPE 化、重複除去を実装する。座標・鎖方向・重複除去で残る PET を旧版と照合する。
+5. **Stage 3 の Rust 移植（BEDPE・PET 集計は完了）。** 合成6ペアから重複除去前3行、除去後2行を再現し、Stage 1・3 の集計9項目も一致した。別の SAM で行順・行数の違い、同一 QNAME の再出現、逆鎖、片端未マップ、染色体や 1,000 万 bp 区間をまたぐ出力順を照合した。診断用の距離分布 PDF は未移植。[Stage 3 の回帰テスト](../tests/test_stage3.py)
+6. **次は Stage 4 を Python に移植する。** 旧版と同じ MACS2・BEDTools を呼び出し、ピーク検出と既存ピーク入力の両経路を比較する。
+
+Stage 4 への引き継ぎは、20 kb の合成ゲノムに40ペアを集中させて検証した。R1 は 0 始まりの位置 5000〜5039 から各20 bp の逆相補配列、R2 は 5100〜5139 から各20 bp の順配列とし、各端にリンカー A を付けた。新版 Stage 1〜3 の出力を旧版 Stage 4 に渡し、`--gsize 20000 --MACS_shiftsize 100` で実行した。旧版だけの実行と比べ、tagAlign の80行、narrowPeak と slopPeak の各1行がバイト単位で一致した。
+
+追加で5染色体にまたがる合成 SAM 20万ペアを R1 と R2 で逆順に並べて処理した。重複除去前20万行、除去後18万行の SHA-256 と PET 集計5項目が旧版と一致した。Linux x86_64 で各1回、SAM 結合と重複除去のみを呼び出した際の経過時間・最大 RSS（プロセス起動を含む）は、旧版 R/C++ が 1.99 秒・149,172 KiB、Python/Rust が 0.35 秒・35,196 KiB。ENCODE の全量データでの性能と一時ディスク使用量は未測定。
 
 ## 互換性の基準となる実装
 

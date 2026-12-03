@@ -35,7 +35,7 @@ class Stage2Tests(unittest.TestCase):
                                "--bowtieref", self.index, *args],
                               capture_output=True, text=True, check=check, env=env)
 
-    def test_stage1_to_stage2_matches_legacy_sams(self):
+    def test_stage1_through_stage3_match_legacy(self):
         subprocess.run([CLI, "stage1", "--outdir", self.out, "--prefix", "tiny",
                         "--fastq1", TINY / "tiny_1.fastq", "--fastq2", TINY / "tiny_2.fastq"],
                        capture_output=True, check=True)
@@ -43,6 +43,12 @@ class Stage2Tests(unittest.TestCase):
         for mate in (1, 2):
             name = f"tiny_{mate}.same.sam"
             self.assertEqual((self.out / name).read_bytes(), (TINY / "expected" / name).read_bytes())
+        subprocess.run([CLI, "stage3", "--outdir", self.out, "--prefix", "tiny"],
+                       capture_output=True, check=True)
+        for name in ("tiny.bedpe", "tiny.rmdup.bedpe"):
+            self.assertEqual((self.out / name).read_bytes(), (TINY / "expected" / name).read_bytes())
+        self.assertEqual((self.out / "tiny.stats.txt").read_bytes(),
+                         b"Results:\n" + (TINY / "expected/counts.txt").read_bytes())
 
     def test_alignment_modes_encoding_per_mate_and_sort_order(self):
         ordered = ["optical", "zebra", "read.2", "read.2z", "read.12"]

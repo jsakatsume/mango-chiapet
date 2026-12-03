@@ -65,15 +65,7 @@ impl Record {
     }
 
     fn id(&self) -> &[u8] {
-        let id = self
-            .header
-            .split(|&byte| byte == b' ' || byte == b'#')
-            .next()
-            .unwrap_or_default();
-        match id {
-            [name @ .., b'/', b'0'..=b'9'] => name,
-            _ => id,
-        }
+        crate::normalise_qname(&self.header)
     }
 
     fn write_trimmed(&self, out: &mut impl Write, length: usize) -> io::Result<()> {
