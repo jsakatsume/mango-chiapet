@@ -16,6 +16,10 @@ jobs:
         run: |
           uv lock --check --python 3.12
           uv build --wheel --python 3.12
+      - name: Install Bowtie 1 for the Stage 2 integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bowtie=1.3.1-3
       - name: Test the installed wheel
         run: |
           uv venv --python 3.12 "$RUNNER_TEMP/mango-test"

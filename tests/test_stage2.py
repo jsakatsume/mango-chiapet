@@ -1,0 +1,117 @@
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sysconfig
+from tempfile import TemporaryDirectory
+import unittest
+
+from mango_chiapet.cli import bowtie_quality_option
+
+
+TINY = Path(__file__).resolve().parent / "fixtures/tiny"
+CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
+
+
+class Stage2Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.index = Path(tmp.name) / "tiny genome"
+        cls.sequence = "".join(random.Random(17).choices("ACGT", k=20_000))
+        fasta = cls.index.with_suffix(".fa")
+        fasta.write_text(f">chr1\n{cls.sequence}\n")
+        subprocess.run(["bowtie-build", "-q", fasta, cls.index], check=True)
+
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="mango stage2 ")
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+
+    def stage2(self, *args, check=True, env=None):
+        return subprocess.run([CLI, "stage2", "--outdir", self.out, "--prefix", "tiny",
+                               "--bowtieref", self.index, *args],
+                              capture_output=True, text=True, check=check, env=env)
+
+    def test_stage1_to_stage2_matches_legacy_sams(self):
+        subprocess.run([CLI, "stage1", "--outdir", self.out, "--prefix", "tiny",
+                        "--fastq1", TINY / "tiny_1.fastq", "--fastq2", TINY / "tiny_2.fastq"],
+                       capture_output=True, check=True)
+        self.stage2("--threads", "2")
+        for mate in (1, 2):
+            name = f"tiny_{mate}.same.sam"
+            self.assertEqual((self.out / name).read_bytes(), (TINY / "expected" / name).read_bytes())
+
+    def test_alignment_modes_encoding_per_mate_and_sort_order(self):
+        ordered = ["optical", "zebra", "read.2", "read.2z", "read.12"]
+        exact = self.sequence[200:260]
+        mismatch = ("A" if exact[0] != "A" else "C") + exact[1:]
+        reverse = exact.translate(str.maketrans("ACGT", "TGCA"))[::-1]
+        repeated = self.sequence[1657:1672]
+        self.assertEqual(self.sequence.count(repeated), 2)
+        for mate, comment in ((1, "="), (2, "A=")):
+            reads = [("read.12", exact), ("read.2z", exact), ("zebra", reverse), ("read.2", mismatch),
+                     ("optical", "N" * 60), ("multiple", repeated if mate == 1 else exact)]
+            with (self.out / f"tiny_{mate}.same.fastq").open("w") as fastq:
+                for name, seq in reads:
+                    fastq.write(f"@{name}/{mate} {comment}\n{seq}\n+\n{'@' * len(seq)}\n")
+
+        for mode, mapped in (("TRUE", False), ("FALSE", True)):
+            with self.subTest(shortreads=mode):
+                self.stage2("--shortreads", mode, "--threads", "2")
+                for mate, quality in ((1, "$"), (2, "!")):
+                    sam = (self.out / f"tiny_{mate}.same.sam").read_text()
+                    rows = [line.split("\t") for line in sam.splitlines()]
+                    # Bowtie suppresses the multi-hit R1 entirely, but reports its unique mate.
+                    names = ordered if mate == 1 else ["multiple", *ordered]
+                    self.assertEqual([row[0] for row in rows], [f"{name}/{mate}" for name in names])
+                    self.assertEqual(rows[names.index("optical")][1], "4")
+                    zebra = rows[names.index("zebra")]
+                    self.assertEqual(zebra[1], "16")
+                    self.assertEqual(zebra[10], quality * len(exact))
+                    row = rows[names.index("read.2")]
+                    expected = ["0", "chr1", "201"] if mapped else ["4", "*", "0"]
+                    self.assertEqual(row[1:4], expected)
+
+    def test_legacy_encoding_sample_boundary(self):
+        fastq = self.out / "sample"
+        record = b"@read\nA\n+\n0\n"
+        header_zero = record.replace(b"@read", b"@read comment0")
+        for final_records, expected in (
+            (header_zero + record, "--phred33-quals"),
+            (record + header_zero, "--phred64-quals"),
+        ):
+            fastq.write_bytes(record * 9_999 + final_records)
+            self.assertEqual(bowtie_quality_option(fastq), expected)
+
+    def test_errors_preserve_both_existing_sams(self):
+        for mate in (1, 2):
+            (self.out / f"tiny_{mate}.same.sam").write_text(f"previous mate {mate}")
+        first = self.out / "tiny_1.same.fastq"
+        second = self.out / "tiny_2.same.fastq"
+        shutil.copyfile(TINY / "expected" / first.name, first)
+        self.assertIn(second.name, self.stage2(check=False).stderr)
+        second.touch()
+        self.assertIn("empty Stage 1 FASTQ", self.stage2(check=False).stderr)
+        second.write_text("invalid\n")
+        self.assertIn("does not start with '@'", self.stage2(check=False).stderr)
+        shutil.copyfile(TINY / "expected" / second.name, second)
+        for args in (("--threads", "0"), ("--bowtieref", self.out / "missing-index"),
+                     ("--bowtiepath", self.out / "missing-bowtie")):
+            with self.subTest(args=args):
+                result = self.stage2(*args, check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Stage 2 failed", result.stderr)
+
+        # Fail only the second sort, after the first SAM has been produced.
+        sort = self.out / "sort"
+        sort.write_text('#!/bin/sh\ncase "$*" in *tiny_2.same.sam*) exit 17;; esac\nexec /usr/bin/sort "$@"\n')
+        sort.chmod(0o755)
+        result = self.stage2(check=False, env={**os.environ, "PATH": f"{self.out}:{os.environ['PATH']}"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("17", result.stderr)
+        for mate in (1, 2):
+            self.assertEqual((self.out / f"tiny_{mate}.same.sam").read_text(), f"previous mate {mate}")
+        self.assertEqual(list(self.out.glob(".mango-stage2-*")), [])

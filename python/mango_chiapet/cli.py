@@ -1,6 +1,8 @@
 import argparse
 import fcntl
 import os
+import subprocess
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -37,15 +39,21 @@ def input_pairs(args):
 
 
 def publish(files, outdir, inputs):
-    # Serialize publication by cooperating CLI processes. Keep old files until
-    # the complete set, including the counts, has been installed successfully.
+    # Serialize publication by cooperating CLI processes and check that the
+    # input files we read are still the ones on disk.
     fd = os.open(outdir, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        input_paths = set()
+        for path, previous in inputs.items():
+            current = path.stat()
+            if not os.path.samestat(previous, current) or previous.st_mtime_ns != current.st_mtime_ns:
+                raise ValueError(f"input changed during processing: {path}")
+            input_paths.add(path.resolve())
         backups = {}
         replaced = []
         for source, dest in files:
-            if dest.resolve() in inputs:
+            if dest.resolve() in input_paths:
                 raise ValueError(f"output would overwrite an input: {dest}")
             if dest.is_symlink() or (dest.exists() and not dest.is_file()):
                 raise ValueError(f"expected regular output file: {dest}")
@@ -69,14 +77,12 @@ def publish(files, outdir, inputs):
 
 
 def stage1(args):
-    if not args.prefix or Path(args.prefix).name != args.prefix or args.prefix in {".", ".."}:
-        raise ValueError("--prefix must be a filename")
     if not 0 <= args.minlength <= args.maxlength:
         raise ValueError("expected 0 <= --minlength <= --maxlength")
     if not args.linkerA or (not args.singlelinker and not args.linkerB):
         raise ValueError("expected a non-empty sequence for each enabled linker")
     pairs = input_pairs(args)
-    inputs = {path.resolve(strict=True) for pair in pairs for path in pair}
+    inputs = {path: path.stat() for pair in pairs for path in pair}
     args.outdir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.outdir, prefix=".mango-stage1-") as temporary:
         directory = Path(temporary)
@@ -95,6 +101,47 @@ def stage1(args):
     print(counts, end="")
 
 
+def bowtie_quality_option(path: Path) -> str:
+    # Legacy findScore examines FASTQ headers, including mate comments.
+    with path.open("rb") as fastq:
+        first = fastq.read(1)
+        if not first:
+            raise ValueError(f"empty Stage 1 FASTQ: {path}")
+        if first != b"@":
+            raise ValueError(f"Stage 1 FASTQ does not start with '@': {path}")
+        fastq.seek(0)
+        has_a = has_equals = False
+        for header in islice(fastq, 0, 40_000, 4):
+            if b"0" in header:
+                return "--phred33-quals"
+            has_a |= b"A" in header
+            has_equals |= b"=" in header
+    return "--solexa-quals" if has_equals and not has_a else "--phred64-quals"
+
+
+def stage2(args):
+    if args.threads < 1:
+        raise ValueError("--threads must be positive")
+    outdir = args.outdir.absolute()
+    fastqs = [outdir / f"{args.prefix}_{mate}.same.fastq" for mate in (1, 2)]
+    inputs = {path: path.stat() for path in fastqs}
+    encodings = [bowtie_quality_option(path) for path in fastqs]
+    mode = ["-v", "0"] if args.shortreads else ["-n", "2", "-l", "50", "--best"]
+    options = ["-S", *mode, "-k", "1", "--chunkmbs", "500", "--sam-nohead", "--mapq", "40",
+               "-m", "1", "--threads", str(args.threads)]
+    with TemporaryDirectory(dir=outdir, prefix=".mango-stage2-") as temporary:
+        files = []
+        for fastq, encoding in zip(fastqs, encodings, strict=True):
+            dest = fastq.with_suffix(".sam")
+            sam = Path(temporary) / dest.name
+            subprocess.run([args.bowtiepath, *options, encoding, "-x", args.bowtieref, fastq, sam],
+                           check=True)
+            subprocess.run(["sort", "-t", ".", "-k", "2", "-n", f"--parallel={args.threads}",
+                            "-o", sam, sam], env={**os.environ, "LC_ALL": "C"}, check=True)
+            files.append((sam, dest))
+        publish(files, outdir, inputs)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="mango-chiapet",
@@ -106,8 +153,6 @@ def main() -> None:
     inputs.add_argument("--fastq1", type=Path, help="R1 FASTQ or FASTQ.gz")
     inputs.add_argument("--fastqdir", type=Path, help="directory of paired *_1/_2 or *_R1/_R2.fastq.gz")
     first.add_argument("--fastq2", type=Path, help="R2 FASTQ or FASTQ.gz")
-    first.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
-    first.add_argument("--prefix", default="mango", help="output filename prefix")
     first.add_argument("--linkerA", default="GTTGGATAAG")
     first.add_argument("--linkerB", default="GTTGGAATGT")
     first.add_argument("--singlelinker", type=boolean, nargs="?", const=True, default=False,
@@ -116,11 +161,24 @@ def main() -> None:
                        help="classify one-sided linker matches as same")
     first.add_argument("--minlength", type=int, default=15)
     first.add_argument("--maxlength", type=int, default=25)
+    second = commands.add_parser("stage2", help="map same-linker reads with Bowtie 1 and sort SAM")
+    second.add_argument("--bowtieref", required=True, help="Bowtie 1 index basename")
+    second.add_argument("--bowtiepath", default="bowtie", help="Bowtie 1 executable")
+    second.add_argument("--shortreads", type=boolean, nargs="?", const=True, default=True,
+                        help="use exact alignments for short reads (default TRUE)")
+    second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")
+    for command in (first, second):
+        command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
+        command.add_argument("--prefix", default="mango", help="output filename prefix")
+    first.set_defaults(run=stage1, stage=1)
+    second.set_defaults(run=stage2, stage=2)
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
         return
     try:
-        stage1(args)
-    except (OSError, ValueError, OverflowError) as error:
-        parser.exit(1, f"Stage 1 failed: {error}\n")
+        if not args.prefix or Path(args.prefix).name != args.prefix or args.prefix in {".", ".."}:
+            raise ValueError("--prefix must be a filename")
+        args.run(args)
+    except (OSError, ValueError, OverflowError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Stage {args.stage} failed: {error}\n")

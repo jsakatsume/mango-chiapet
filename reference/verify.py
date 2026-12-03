@@ -36,7 +36,8 @@ def check_mango(driver: Path, work: Path) -> None:
                    cwd=work, check=True)
     expected = FIXTURE / "expected"
     for name in ("tiny_1.same.fastq", "tiny_2.same.fastq", "tiny_1.chim.fastq",
-                 "tiny_2.chim.fastq", "tiny.bedpe", "tiny.rmdup.bedpe"):
+                 "tiny_2.chim.fastq", "tiny_1.same.sam", "tiny_2.same.sam",
+                 "tiny.bedpe", "tiny.rmdup.bedpe"):
         if (output / name).read_bytes() != (expected / name).read_bytes():
             raise ValueError(f"Legacy output differs: {name}")
     counts = (output / "tiny.stats.txt").read_text().split("Results:\n", 1)[1].strip()

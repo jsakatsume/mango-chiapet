@@ -17,7 +17,7 @@ python3 reference/verify.py /path/to/mango_SRA.R
 [6組の入力と期待出力](../tests/fixtures/tiny/)は合成データ。期待出力は固定コミットの旧版で観測したものを保存した。検証は作業用の一時ディレクトリで実行し、正常終了時とエラー時に削除する。
 
 - 乱数シード 17 の 20 kb の参照配列を生成し、参照 FASTA と入力 FASTQ の SHA-256 を確認する。
-- 入力を gzip 圧縮し、Bowtie インデックスを作って `--stages 1:3 --threads 2` を実行する。4本の FASTQ と重複除去前後の BEDPE をバイト単位で、PET 集計を項目ごとに照合する。ログの日時は比較から除く。
+- 入力を gzip 圧縮し、Bowtie インデックスを作って `--stages 1:3 --threads 2` を実行する。4本の FASTQ、2本の SAM、重複除去前後の BEDPE をバイト単位で、PET 集計を項目ごとに照合する。ログの日時は比較から除く。
 - 2組目の R2 の read ID を変え、Stage 1 が終了コード 1 で失敗し、SAM の生成前に止まることを確認する。
 - 別の合成 BED で `macs2 callpeak` を実行し、密集させた座標を覆うピークを検出する。Mango の統計モデルまで含む Stage 4〜5 の通し検証は別のデータで行う。
 
