@@ -1,0 +1,31 @@
+name: Check legacy Mango reference
+on:
+  push:
+    paths: ["reference/**", "tests/fixtures/tiny/**", ".github/workflows/reference.yml"]
+  pull_request:
+    paths: ["reference/**", "tests/fixtures/tiny/**", ".github/workflows/reference.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify on the disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="mango-reference:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          container="mango-reference-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          cleanup() {
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker build --platform linux/amd64 -t "$image" reference/
+          docker image inspect --format 'Reference image ID: {{.Id}}' "$image"
+          docker run --rm --name "$container" --network none \
+            -v "$GITHUB_WORKSPACE:/checkout:ro" "$image" /usr/bin/python3 /checkout/reference/verify.py

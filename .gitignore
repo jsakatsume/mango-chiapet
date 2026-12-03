@@ -1,0 +1,5 @@
+/.venv/
+/target/
+/dist/
+/data/local/
+__pycache__/

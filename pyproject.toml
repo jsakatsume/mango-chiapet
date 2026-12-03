@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin==1.12.6"]
+build-backend = "maturin"
+
+[project]
+name = "mango-chiapet"
+version = "0.1.0"
+description = "ChIA-PET analysis with Mango"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+
+[project.scripts]
+mango-chiapet = "mango_chiapet.cli:main"
+
+[tool.maturin]
+python-source = "python"
+module-name = "mango_chiapet._core"
+locked = true

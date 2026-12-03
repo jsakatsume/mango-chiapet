@@ -1,0 +1,2 @@
+CXX = /usr/bin/g++-9 -std=gnu++17
+CXXFLAGS = -O2 -g0
