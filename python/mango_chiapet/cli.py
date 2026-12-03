@@ -65,7 +65,7 @@ def locked_output_directory(outdir):
         os.close(fd)
 
 
-def publish(files, outdir, inputs, *, stats=None):
+def publish(files, outdir, inputs, *, stats=None, remove=()):
     with locked_output_directory(outdir):
         input_paths = set()
         for path, previous in inputs.items():
@@ -78,20 +78,25 @@ def publish(files, outdir, inputs, *, stats=None):
         if stats is not None:
             source_stats, dest_stats, counts = stats
             files = [*files, (source_stats, dest_stats)]
+        # A successful rerun may no longer have enough data for a diagnostic.
+        files = [*files, *((None, path) for path in remove if os.path.lexists(path))]
         for source, dest in files:
             if dest.resolve() in input_paths:
                 raise ValueError(f"output would overwrite an input: {dest}")
             if dest.is_symlink() or (dest.exists() and not dest.is_file()):
                 raise ValueError(f"expected regular output file: {dest}")
             if dest.exists():
-                backup = source.with_suffix(".backup")
+                backup = files[0][0].parent / f"backup-{len(backups)}"
                 os.link(dest, backup)
                 backups[dest] = backup
         if stats is not None:
             merge_pet_counts(source_stats, dest_stats, counts)
         try:
             for source, dest in files:
-                source.replace(dest)
+                if source is None:
+                    dest.unlink()
+                else:
+                    source.replace(dest)
                 replaced.append(dest)
         except OSError:
             for dest in reversed(replaced):
@@ -169,6 +174,10 @@ def stage2(args):
 
 
 def stage3(args):
+    from .diagnostics import plot_pet_distances
+
+    if args.npets4dist < -1:
+        raise ValueError("--npets4dist must be nonnegative or -1 for all PETs")
     outdir = args.outdir.absolute()
     sams = [outdir / f"{args.prefix}_{mate}.same.sam" for mate in (1, 2)]
     inputs = {path: path.stat() for path in sams}
@@ -180,7 +189,12 @@ def stage3(args):
         counts = dict(zip(keys, values, strict=True))
         files = [(directory / "raw.bedpe", outdir / f"{args.prefix}.bedpe"),
                  (directory / "unique.bedpe", outdir / f"{args.prefix}.rmdup.bedpe")]
-        publish(files, outdir, inputs,
+        pdf = directory / "PET.distances.pdf"
+        dest = outdir / f"{args.prefix}.{pdf.name}"
+        plotted = plot_pet_distances(directory / "unique.bedpe", pdf, args.npets4dist)
+        if plotted:
+            files.append((pdf, dest))
+        publish(files, outdir, inputs, remove=() if plotted else (dest,),
                 stats=(directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts))
     for key, value in counts.items():
         print(f"{key} : {value}")
@@ -224,6 +238,8 @@ def optional_path(value: str):
 
 
 def stage5(args):
+    from .diagnostics import plot_distance_bias
+
     outdir = args.outdir.absolute()
     bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
     tags = outdir / f"{args.prefix}.tagAlign"
@@ -233,7 +249,8 @@ def stage5(args):
         directory = Path(temporary)
         cutoff, number = preprocess(args, bedpe, tags, peaks, directory)
         files = [(directory / "peaks.depth", outdir / f"{peaks.name}.depth"),
-                 (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt")]
+                 (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt"),
+                 (directory / "distance.pdf", outdir / f"{args.prefix}.distance.pdf")]
         stats = None
         if args.command in ("stage5-preprocess", "stage5-model"):
             files.append((directory / "candidates.tsv", outdir / f"{args.prefix}.candidates.tsv"))
@@ -252,7 +269,16 @@ def stage5(args):
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))
             counts = {"putative interactions": number, "significant interactions": significant}
             stats = (directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts)
-        publish(files, outdir, inputs, stats=stats)
+        plot_distance_bias(directory / "distance.txt", directory / "distance.pdf", cutoff, args.biascut)
+        remove = []
+        if args.command != "stage5-preprocess":
+            pdf = directory / "models.pdf"
+            dest = outdir / f"{args.prefix}.{pdf.name}"
+            if pdf.exists():
+                files.append((pdf, dest))
+            else:
+                remove.append(dest)
+        publish(files, outdir, inputs, stats=stats, remove=remove)
     print(f"self-ligation cutoff = {'NA' if math.isnan(cutoff) else cutoff}")
     print(f"putative interactions : {number}")
     if args.command == "stage5":
@@ -293,6 +319,8 @@ def main() -> None:
                         help="use exact alignments for short reads (default TRUE)")
     second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")
     third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates")
+    third.add_argument("--npets4dist", type=int, default=1_000_000,
+                       help="first N deduplicated PETs for the distance plot (-1 for all)")
     fourth = commands.add_parser("stage4", help="call, extend and merge peaks")
     fifth = commands.add_parser("stage5-preprocess", help="estimate the self-ligation cutoff and group candidate pairs")
     model = commands.add_parser("stage5-model", help="preprocess candidate pairs and fit the two background models")

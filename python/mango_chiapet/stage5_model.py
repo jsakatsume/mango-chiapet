@@ -8,6 +8,7 @@ from scipy.interpolate import BSpline
 from scipy.linalg import solveh_banded
 from scipy.stats import binom
 
+from .diagnostics import plot_models
 from .stage4 import r_score
 from .stage5 import selected_chromosomes
 
@@ -29,8 +30,8 @@ def spline_knot_count(n):
     return int(200 + (n - 3200) ** 0.2)
 
 
-def spline_predictions(means, probabilities, values):
-    """R smooth.spline(spar=.75) on log10 bin means, with Mango's probability caps."""
+def spline_predictions(means, probabilities, values, *, curves=None):
+    """Score with Mango's caps and optionally collect the uncapped fit at the bin means."""
     valid = (means > 0) & np.isfinite(probabilities)
     x = np.log10(means[valid])
     y = probabilities[valid]
@@ -75,12 +76,20 @@ def spline_predictions(means, probabilities, values):
     except np.linalg.LinAlgError as exc:
         raise ValueError("could not solve the Stage 5 spline for these bin means") from exc
     fit = BSpline(knots, coefficients, 3)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        at = (np.log10(values) - x[0]) / span
+
+    def predict(log_values):
+        at = (log_values - x[0]) / span
         result = fit(np.clip(at, 0, 1))
         for mask, end in ((at < 0, 0), (at > 1, 1)):
             result[mask] += (at[mask] - end) * fit(end, nu=1)
-    return np.clip(result, probabilities.min(), probabilities.max())
+        return result
+
+    if curves is not None:
+        log_means = np.log10(means[valid])
+        # Use the same fit as scoring. R plots it before applying the probability caps.
+        curves.append((log_means, probabilities[valid], predict(log_means)))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.clip(predict(np.log10(values)), probabilities.min(), probabilities.max())
 
 
 def bin_indices(values, num_bins):
@@ -151,6 +160,7 @@ def fit_models(args, directory, cutoff, number):
                                                cutoff, args.maxinteractingdist, borders)
     total_combos = int(combo_counts[0].sum())
     fit_pets = pets
+    curves = []
     for iteration in (1, 2):
         predictions = []
         for i, (axis, values) in enumerate(zip(("distance", "depth"), axes)):
@@ -162,7 +172,8 @@ def fit_models(args, directory, cutoff, number):
             for kind, table, header in (("IAB", observed, "meanofx\tsumofy\tpvals\tsumofx\tcountofx"),
                                         ("combo", combos, f"\tsumofy_{'dist' if i == 0 else 'depth'}\t")):
                 write_table(directory / f"{axis}_{kind}_model.{iteration}.text", header, table)
-                predictions.append(spline_predictions(table[0], table[2], values))
+                predictions.append(spline_predictions(table[0], table[2], values,
+                                                      curves=curves if iteration == 2 else None))
         pet_distance, combo_distance, pet_depth, combo_depth = predictions
         with np.errstate(divide="ignore", invalid="ignore"):
             p_binom = pet_distance * pet_depth / (combo_distance * combo_depth * total_combos)
@@ -173,6 +184,7 @@ def fit_models(args, directory, cutoff, number):
         if iteration == 1:
             # R zeros the PET count of enriched pairs but retains their x values and bin membership.
             fit_pets = np.where(p_values < 1 / total_combos, 0, pets)
+    plot_models(curves, directory / "models.pdf")
     return (*predictions, p_binom), p_values, total_combos
 
 

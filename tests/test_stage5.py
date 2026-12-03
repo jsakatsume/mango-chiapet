@@ -2,12 +2,16 @@ from itertools import combinations
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import sysconfig
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import numpy as np
+from matplotlib.figure import Figure
 
+from mango_chiapet.cli import main
 from mango_chiapet.stage4 import build_tagalign
 from mango_chiapet.stage5_model import spline_predictions
 from mango_chiapet.stage5_score import adjust_pvalues
@@ -37,6 +41,8 @@ class Stage5Tests(unittest.TestCase):
 
     def test_preprocessing_matches_legacy(self):
         log = self.stage5().stdout.splitlines()
+        self.assertTrue(self.distance.with_suffix(".pdf").read_bytes().startswith(b"%PDF-"))
+        self.assertFalse((self.work / "model.models.pdf").exists())
         self.assertIn("self-ligation cutoff = 1456.3", log)
         self.assertIn("putative interactions : 47", log)
         expected = FIXTURE / "expected"
@@ -156,6 +162,42 @@ class Stage5Tests(unittest.TestCase):
             np.testing.assert_allclose(list(map(float, actual[1:])), list(map(float, target[11:16])),
                                        rtol=1e-8, atol=0)
 
+    def test_diagnostic_panels_use_the_legacy_bins_cutoff_and_second_fit(self):
+        args = ["mango-chiapet", "stage5", "--outdir", str(self.work), "--prefix", "model",
+                "--bedtoolsgenome", str(self.work / "genome.tsv"), "--numofbins", "8"]
+        figures = {}
+        savefig = Figure.savefig
+
+        def capture(fig, path):
+            figures[path.name] = fig
+            savefig(fig, path)
+
+        with patch.object(Figure, "savefig", capture), patch.object(sys, "argv", args):
+            main()
+        left, right = figures["distance.pdf"].axes
+        expected = FIXTURE / "expected"
+        bp, ratio, bias = np.genfromtxt(expected / "model.distance.txt", skip_header=1, usecols=(0, 3, 4), unpack=True)
+        np.testing.assert_allclose(left.lines[0].get_xdata(), bp)
+        log_ratio = np.full_like(ratio, np.nan)
+        np.log2(ratio, out=log_ratio, where=np.isfinite(ratio) & (ratio > 0))
+        np.testing.assert_allclose(left.lines[0].get_ydata().filled(np.nan), log_ratio)
+        np.testing.assert_allclose(right.lines[0].get_ydata(), bias)
+        self.assertEqual(left.get_xscale(), "log")
+        np.testing.assert_allclose(right.lines[1].get_ydata(), [0.05, 0.05])
+        np.testing.assert_allclose(right.lines[2].get_xdata(), [1456.3, 1456.3])
+
+        # Endpoints from predict(smooth.spline(log10(mean), p, spar=.75)) in R.
+        panels = (("distance_IAB", .1158239062001, .1298301162642),
+                  ("distance_combo", .1189495759867, .1293605432185),
+                  ("depth_IAB", .1213389766296, .1232621850094),
+                  ("depth_combo", .1251852958564, .1269510377640))
+        for ax, (name, first, last) in zip(figures["models.pdf"].axes, panels, strict=True):
+            means, observed = np.loadtxt(expected / f"model.{name}_model.2.text", skiprows=1,
+                                         usecols=(0, 2), unpack=True)
+            np.testing.assert_allclose(ax.collections[0].get_offsets(), np.c_[np.log10(means), observed])
+            np.testing.assert_allclose(ax.lines[0].get_xdata(), np.log10(means))
+            np.testing.assert_allclose(ax.lines[0].get_ydata()[[0, -1]], [first, last], rtol=1e-8)
+
     def test_model_counts_background_pairs_across_chromosomes(self):
         for name, coords in (("model_peaks.slopPeak", (1, 2)), ("model.rmdup.bedpe", (1, 2, 4, 5)),
                              ("model.tagAlign", (1, 2))):
@@ -193,6 +235,7 @@ class Stage5Tests(unittest.TestCase):
 
     def test_default_bin_count_is_reduced_and_ties_leave_empty_bins(self):
         log = self.stage5(command="stage5-model").stdout.splitlines()
+        self.assertTrue((self.work / "model.models.pdf").read_bytes().startswith(b"%PDF-"))
         self.assertIn("model fit 2: 115 PETs, 65 possible pairs", log)
         bins = rows(self.work / "model.depth_IAB_model.2.text")[1:]
         self.assertEqual(len(bins), 47)
@@ -254,12 +297,16 @@ class Stage5Tests(unittest.TestCase):
 
     def test_insufficient_data_writes_empty_results_and_counts(self):
         self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
+        model_pdf = self.work / "model.models.pdf"
+        self.assertTrue(model_pdf.read_bytes().startswith(b"%PDF-"))
         header = (FIXTURE / "expected/model.interactions.fdr.mango").read_bytes().splitlines(keepends=True)[0]
         for args, count, content in ((("--maxinteractingdist", "1000"), 0, b""),
                                      (("--maxinteractingdist", "2700", "--verboseoutput"), 2, header),
                                      (("--numofbins", "3", "--verboseoutput"), 47, header)):
             with self.subTest(args=args):
                 self.stage5(*args, "--reportallpairs", command="stage5")
+                self.assertFalse(model_pdf.exists())
+                self.assertTrue(self.distance.with_suffix(".pdf").exists())
                 for suffix in ("all", "fdr"):
                     self.assertEqual((self.work / f"model.interactions.{suffix}.mango").read_bytes(), content)
                 self.assertEqual((self.work / "model.stats.txt").read_text(),

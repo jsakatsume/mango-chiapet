@@ -4,6 +4,10 @@ import sysconfig
 from tempfile import TemporaryDirectory
 import unittest
 
+import numpy as np
+
+from mango_chiapet.diagnostics import pet_density
+
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
 
@@ -61,8 +65,8 @@ class Stage3Tests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name)
 
-    def stage3(self, check=True):
-        return subprocess.run([CLI, "stage3", "--outdir", self.out, "--prefix", "tiny"],
+    def stage3(self, *args, check=True):
+        return subprocess.run([CLI, "stage3", "--outdir", self.out, "--prefix", "tiny", *args],
                               capture_output=True, text=True, check=check)
 
     def test_pairing_and_first_record_per_bin(self):
@@ -84,6 +88,7 @@ class Stage3Tests(unittest.TestCase):
             write_sams(self.out, MATES)
             (self.out / f"tiny_{empty_mate}.same.sam").write_bytes(b"")
             result = self.stage3()
+            self.assertFalse((self.out / "tiny.PET.distances.pdf").exists())
             for suffix in ("bedpe", "rmdup.bedpe"):
                 self.assertEqual((self.out / f"tiny.{suffix}").read_bytes(), b"")
             self.assertEqual(result.stdout.count(" : 0\n"), 5)
@@ -106,7 +111,7 @@ class Stage3Tests(unittest.TestCase):
     def test_failure_preserves_all_stage3_outputs(self):
         write_sams(self.out, MATES)
         self.stage3()
-        outputs = [self.out / ("tiny." + suffix) for suffix in ("bedpe", "rmdup.bedpe", "stats.txt")]
+        outputs = [self.out / ("tiny." + suffix) for suffix in ("bedpe", "rmdup.bedpe", "stats.txt", "PET.distances.pdf")]
         previous = [p.read_bytes() for p in outputs]
         sam = self.out / "tiny_2.same.sam"
         with sam.open("a") as writer:
@@ -118,3 +123,22 @@ class Stage3Tests(unittest.TestCase):
         self.assertEqual(self.stage3(check=False).returncode, 1)
         self.assertEqual([p.read_bytes() for p in outputs], previous)
         self.assertEqual(list(self.out.glob(".mango-stage3-*")), [])
+
+    def test_density_matches_r_and_sampling_precedes_positive_distance_filter(self):
+        # Fixed R 4.6.2 density(log10(...)) grid, including the equal-distance fallback.
+        idx = [0, 1, 99, 255, 479, 511]
+        x, y = pet_density(np.log10([20, 21, 1000, 3000, 25400]))
+        np.testing.assert_allclose(x[idx], [-1.370659142085, -1.354128453246, .265879052923,
+                                            2.844666511723, 6.547540811538, 7.076522854369], atol=1e-12)
+        np.testing.assert_allclose(y[idx], [.00192512693844, .00203693360229, .09088115870435,
+                                            .21790866958661, .00523077661605, .00102482480239], rtol=1e-10)
+        np.testing.assert_allclose(pet_density(np.zeros(3))[1][idx],
+                                   [.00613892773832, .00636319145482, .10210514351587,
+                                    .55209055642021, .01766372456251, .00613892773832], rtol=1e-10)
+        write_sams(self.out, MATES)
+        pdf = self.out / "tiny.PET.distances.pdf"
+        self.stage3("--npets4dist", "-1")
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
+        # Only one positive start-coordinate difference in the first four unique rows.
+        self.stage3("--npets4dist", "4")
+        self.assertFalse(pdf.exists())
