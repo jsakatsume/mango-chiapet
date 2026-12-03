@@ -9,14 +9,15 @@
 | 旧版の動作基準 | 固定コミットを G++ 9.5／C++17 でビルドした。合成 FASTQ 6組による Stage 1〜3 の入力、4本の出力 FASTQ、重複除去前後の BEDPE、PET 集計を保存し、再実行で一致を確認した。read ID 不一致時は終了コード 1 で停止した。[入力と期待出力](../tests/fixtures/tiny/) |
 | Python・Rust の基盤 | CPython 3.12／Linux x86_64 用の wheel 0.1.0 を生成した。新しい仮想環境にその wheel をインストールし、CLI のヘルプ表示と Rust 拡張の読み込みの2テストに合格した。[開発・ビルド手順](../README.md) |
 | 参照用 Docker 環境 | 作業専用の rootless BuildKit で新規ビルドしたイメージ内で、合成6ペアの Stage 1〜3、ID 不一致時の停止、MACS2 単体のピーク検出を確認した。GitHub Actions での実行は未確認。[イメージ ID と検証結果](../reference/README.md#2026-12-03-の検証記録) |
-| 実データの準備 | ENCODE の HUVEC CTCF ChIA-PET（ENCSR404FPI、3反復）を共用サーバーの `data/local/ENCSR404FPI/fastq` から参照できる。各反復の先頭100ペアで R1/R2 の ID と順序を確認した。リンクは Git 管理外。 |
-| 解析処理の移植 | Stage 1〜6 は未着手。最初の実装対象は Stage 1 のリンカー分類とトリミング。 |
+| 実データの準備 | ENCODE の HUVEC CTCF ChIA-PET（ENCSR404FPI、3反復）を共用サーバーの `data/local/ENCSR404FPI/fastq` から参照できる。反復1の先頭1万ペアで旧版 Stage 1 の比較基準を作成した。[設定・件数・再生成手順](../reference/README.md#encsr404fpi-反復1の-stage-1-比較基準) |
+| 解析処理の移植 | Rust 版 Stage 1 を実装。インストール済み wheel の Python CLI で合成6ペアと ENCODE 1万ペアの分類件数・出力 FASTQ を旧版と照合した。[実行方法](../README.md#stage-1) |
 
 ### 直近の作業と完了条件
 
 1. **参照用 Docker イメージの検証（完了）。** 新規イメージで合成6ペアの出力と異常系を再現し、イメージ ID と検証結果を記録した。
-2. **実データの Stage 1 比較基準を作る。** 共用サーバー上で反復1（R1 `ENCFF423AMD`、R2 `ENCFF586HSW`）の先頭1万ペアを切り出す。ブリッジリンカー `CGCGATATCTTATCTGACT` の向きと旧版の設定を確認し、固定コミットで Stage 1 を実行する。入力のチェックサム、引数、長さフィルタ前の分類件数、出力4本の FASTQ を記録する。
-3. **Stage 1 を Rust に移植する。** Python CLI から実行し、合成データと実データ抜粋の双方で4本の FASTQ の内容・順序と分類件数を旧版に照合する。
+2. **実データの Stage 1 比較基準（完了）。** 反復1の先頭1万ペアについて、旧版の2回の実行で分類件数と出力4本の FASTQ が一致した。入力・集計・出力の [SHA-256](../reference/encode-rep1-stage1.sha256) を保存した。
+3. **Stage 1 の Rust 移植（完了）。** 合成6ペア・ENCODE 1万ペアの双方で4本の FASTQ がバイト単位で一致し、フィルタ前の分類件数も一致した。合成データでは Rust の出力から旧版の Stage 2・3 を実行し、重複除去前後の BEDPE（3行・2行）も一致した。[比較テスト](../tests/test_stage1.py)
+4. **Stage 2・3 を移植する。** Python から Bowtie 1 を実行し、Rust で SAM の QNAME 照合、BEDPE 化、重複除去を実装する。
 
 ## 互換性の基準となる実装
 

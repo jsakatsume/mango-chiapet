@@ -1,6 +1,6 @@
 # Mango ChIA-PET
 
-ChIA-PET 解析ツール Mango の Python・Rust 移植版です。現在のコードベースは CLI のヘルプと Rust 拡張モジュールの読み込みに対応します。解析ステージの移植順と旧版の検証結果は[移植計画](docs/porting-plan.md)にまとめています。
+ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Python CLI から Rust 実装の Stage 1 を実行し、ペア FASTQ のリンカー分類とトリミングができます。後続ステージの移植順と旧版との比較結果は[移植計画](docs/porting-plan.md)にまとめています。
 
 ## 開発環境
 
@@ -11,6 +11,22 @@ uv sync --locked --python 3.12
 uv run --locked mango-chiapet --help
 uv run --locked python -I -m unittest discover -v -s tests
 ```
+
+## Stage 1
+
+合成6ペアの例をプロジェクトのルートから実行できます。
+
+```sh
+uv run --locked mango-chiapet stage1 \
+  --fastq1 tests/fixtures/tiny/tiny_1.fastq --fastq2 tests/fixtures/tiny/tiny_2.fastq \
+  --outdir results --prefix tiny
+```
+
+入力は4行形式の FASTQ または `.gz` です。複数の組は `--fastqdir DIR` で指定します。同じ接頭辞の `*_1.fastq.gz` と `*_2.fastq.gz`（または `*_R1.fastq.gz` と `*_R2.fastq.gz`）を組にし、接頭辞の順で処理します。連結 gzip も順に読み込みます。
+
+旧版と同じ既定値でリンカー A/B を完全一致で検索し、両端がトリミング後に15〜25 bpのペアを出力します。`--linkerA`、`--linkerB`、`--minlength`、`--maxlength` で変更できます。`--singlelinker` は A のみを検索し、`--keepempty` は片端だけでリンカーが一意に見つかったペアを `same` に含めます。
+
+この例は `results/` に `tiny_{1,2}.{same,chim}.fastq` の4本と `tiny.stats.txt` を作成します。集計は長さフィルタ前の件数です。合成例では `same` 4組のうち3組が FASTQ に残ります。read ID・ペア数の不一致、レコードの途中終了、gzip の破損を検出した場合は終了コード 1 を返し、同じ接頭辞の既存の結果を保持します。
 
 ## wheel のビルド
 

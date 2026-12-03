@@ -9,4 +9,6 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
+flate2 = "1"
+memchr = "2"
 pyo3 = "0.28.3"

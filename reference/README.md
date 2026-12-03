@@ -36,3 +36,44 @@ Mango Stage 1–3 outputs, invalid read ID and MACS2 peak verified.
 | 合成6ペアの Stage 1〜3 | 長さフィルタ前の分類は same 4、chim 1、ambi 1。4本の FASTQ と重複除去前後の BEDPE が保存済みの出力とバイト単位で一致。重複除去前は3行、除去後は2行。 |
 | 2ペア目の read ID 不一致 | Stage 1 が終了コード 1 で停止し、Stage 2 の SAM は生成されなかった。 |
 | MACS2 2.2.6 単体 | 合成 BED から `chr1:5100` を含むピークを検出した。 |
+
+## ENCSR404FPI 反復1の Stage 1 比較基準
+
+R1 `ENCFF423AMD` と R2 `ENCFF586HSW` の先頭10,000組を元の順序で抜粋した。全20,000リードは151 bpで、全ペアの ID と mate 番号を確認した。入力2本、出力4本、集計、実行ログは Git 管理外の `data/local/ENCSR404FPI/rep1-stage1-10000/` に保存し、照合用の [SHA-256 一覧](encode-rep1-stage1.sha256) をリポジトリに置いた。
+
+ブリッジリンカーの順配列を A、逆相補配列を B として、両方を完全一致で検索した。各端に一方の向きだけがあるペアの内訳は A/A が6、B/B が7、A/B が988、B/A が880。旧版では A/B と B/A が `chim` に入るため、この件数はライブラリ中の生物学的なキメラの推定値には使えない。長さフィルタは下限を旧版既定の15 bp、上限を実測リード長の151 bpにした。
+
+| 旧版の分類 | 長さフィルタ前（ペア） | 出力 FASTQ（ペア） |
+|---|---:|---:|
+| same | 13 | 13 |
+| chim | 1,868 | 1,444 |
+| ambi | 8,119 | 0（旧版の仕様で集計のみ） |
+
+固定コミットのローカルインストールで合成テストを再確認し、実データの Stage 1 を別々の出力先で2回実行した。分類件数と4本の FASTQ は両回で一致し、入力から独立に照合したヘッダー、順序、切り出した配列と品質値も全出力レコードで一致した。
+
+### 再生成と照合
+
+上記の旧版と依存ツールが使える環境で、`MANGO_DRIVER` に固定版の `mango_SRA.R`、`PROJECT` にこのプロジェクトのルートを絶対パスで指定する。以下を空の作業ディレクトリで実行する。入力のチェックサムは展開後の FASTQ に対する値。
+
+```sh
+mkdir -p inputs outputs
+python3 - "$PROJECT/data/local/ENCSR404FPI/fastq" <<'PY'
+import gzip
+from itertools import islice
+from pathlib import Path
+import sys
+
+for accession in ("ENCFF423AMD", "ENCFF586HSW"):
+    with gzip.open(Path(sys.argv[1]) / f"{accession}.fastq.gz", "rb") as source:
+        lines = list(islice(source, 40_000))
+    if len(lines) != 40_000:
+        raise ValueError(f"Incomplete extract: {accession}")
+    (Path("inputs") / f"{accession}.fastq").write_bytes(b"".join(lines))
+PY
+LC_ALL=C TZ=UTC Rscript --vanilla "$MANGO_DRIVER" --stages 1 --threads 1 \
+  --prefix rep1 --outdir outputs --fastq1 inputs/ENCFF423AMD.fastq --fastq2 inputs/ENCFF586HSW.fastq \
+  --linkerA CGCGATATCTTATCTGACT --linkerB AGTCAGATAAGATATCGCG \
+  --singlelinker FALSE --keepempty FALSE --minlength 15 --maxlength 151
+sed '1,/^Results:$/d' outputs/rep1.stats.txt > outputs/counts.txt
+sha256sum -c "$PROJECT/reference/encode-rep1-stage1.sha256"
+```
