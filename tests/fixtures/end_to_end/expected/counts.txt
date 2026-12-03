@@ -1,0 +1,13 @@
+aligned PETs : 446
+ambigious PETs : 0
+chimeric PETs : 0
+duplicate PETs : 0
+interchromosomal PETs : 0
+intrachromosomal PETs : 446
+mergedpeaks : 12
+nonduplicate PETs : 446
+peaks : 12
+putative interactions : 47
+same PETs : 446
+significant interactions : 1
+total PETs : 446

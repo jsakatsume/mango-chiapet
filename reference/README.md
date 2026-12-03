@@ -19,8 +19,9 @@ python3 reference/verify.py /path/to/mango_SRA.R
 - 乱数シード 17 の 20 kb の参照配列を生成し、参照 FASTA と入力 FASTQ の SHA-256 を確認する。
 - 入力を gzip 圧縮し、Bowtie インデックスを作って `--stages 1:3 --threads 2` を実行する。4本の FASTQ、2本の SAM、重複除去前後の BEDPE をバイト単位で、PET 集計を項目ごとに照合する。ログの日時は比較から除く。
 - 2組目の R2 の read ID を変え、Stage 1 が終了コード 1 で失敗し、SAM の生成前に止まることを確認する。
-- 別の合成 BED で `macs2 callpeak` を実行し、密集させた座標を覆うピークを検出する。Mango の統計モデルまで含む Stage 4〜5 の通し検証は別のデータで行う。
+- 別の合成 BED で `macs2 callpeak` を実行し、密集させた座標を覆うピークを検出する。
 - Stage 5 は[専用の合成入力](../tests/fixtures/stage5/inputs/)から単独で実行し、自己ライゲーションの距離閾値、ピーク深度、2回のモデル当てはめ、全候補対と有意な対を照合する。
+- 合成 FASTQ 446ペアから Stage 1〜5 を実行し、MACS2 が新規検出したピークと各ピーク対の有意判定を照合する。
 
 ## Stage 5 の比較基準
 
@@ -51,6 +52,25 @@ cd "$stage5_work"
 LC_ALL=C TZ=UTC Rscript --vanilla "$MANGO_DRIVER" --stages 5 --threads 1 \
   --outdir . --prefix model --bedtoolsgenome genome.tsv --numofbins 8 \
   --reportallpairs TRUE --verboseoutput TRUE
+```
+
+## 合成 FASTQ から有意な相互作用までの通し検証
+
+乱数シード17で100 kbの合成染色体を生成する。既存の Stage 5 テストの122 PETから座標と鎖を取り、12か所に合計324組の近距離 PET を加える。それぞれの座標から20 bpを読み出し、逆鎖のリードを逆相補配列にしてから各末端にリンカー A を付けたペア FASTQ が解析入力となる。旧版・移植版ともに Bowtie のインデックスを同じ FASTA から作り、Stage 4 は MACS2 でピークを直接検出する。小規模入力なので、断片長は100 bp、Stage 5 は8ビンに固定した。[入力生成スクリプト](../tests/fixtures/end_to_end/generate.py)
+
+固定コミットの旧版を別々の空の出力先で2回実行した。両回で中間ファイル、モデル表8本、全候補と有意な対の詳細表がバイト単位で一致した。移植版はインストール済み wheel の CLI で Stage 1〜5 を順に実行した。
+
+| 照合箇所 | 旧版と移植版の結果 |
+|---|---|
+| Stage 1〜3 | 446 PET が両端とも一意にマップし、PCR 重複は0件。出力 FASTQ 4本、SAM 2本、BEDPE 2本の SHA-256 が一致した。 |
+| Stage 4 | tagAlign 892行、narrowPeak 12件、拡張・統合後の slopPeak 12件がバイト単位で一致した。 |
+| Stage 5 | 距離閾値は1,456.3 bp。距離条件を満たす65対のうち、観測された47対すべてで座標・PET 数・行順が一致した。モデル表8本は移植版の `stage5-model` でもバイト単位で一致した。 |
+| 有意な相互作用 | `chr1:6575–7721` と `chr1:22599–23778`（BED 座標）の1対。26 PET、旧版の P は `3.45217696856902e-25`、BH 補正後の Q は `2.24391502956986e-23`。全47対の P・Q の最大相対誤差は、uv.lock の依存環境で `2.05e-11` 以下だった。 |
+
+旧版は冒頭の `reference/verify.py` で、移植版は wheel を入れた CPython 3.12 環境で次のコマンドを実行すると再生成・照合できる。どちらも一時ディレクトリで FASTA、FASTQ、インデックスを作成し、終了時に削除する。[チェックサムと旧版の期待出力](../tests/fixtures/end_to_end/)
+
+```sh
+python -I -m unittest discover -v -s tests -p test_end_to_end.py
 ```
 
 ## 2026-12-03 の検証記録

@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
@@ -131,6 +132,28 @@ def check_stage5(driver: Path, work: Path) -> None:
         check_stage5_table(output / name, fixture / "expected" / name, float_columns)
 
 
+def check_end_to_end(driver: Path, work: Path) -> None:
+    fixture = FIXTURE.parent / "end_to_end"
+    inputs = work / "end-to-end"
+    output = inputs / "results"
+    output.mkdir(parents=True)
+    subprocess.run([sys.executable, fixture / "generate.py", inputs], check=True)
+    subprocess.run(
+        ["Rscript", "--vanilla", driver, "--stages", "1:5", "--threads", "1", "--outdir", "results",
+         "--prefix", "e2e", "--fastq1", "r1.fastq", "--fastq2", "r2.fastq", "--bowtieref", "genome",
+         "--bedtoolsgenome", "genome.tsv", "--gsize", "100000", "--MACS_shiftsize", "100",
+         "--numofbins", "8", "--reportallpairs", "TRUE", "--verboseoutput", "TRUE"],
+        cwd=inputs, check=True,
+    )
+    subprocess.run(["sha256sum", "--check", "--quiet", fixture / "outputs.sha256"], cwd=output, check=True)
+    expected = fixture / "expected"
+    counts = (output / "e2e.stats.txt").read_text().split("Results:\n", 1)[1]
+    if counts != (expected / "counts.txt").read_text():
+        raise ValueError(f"Unexpected end-to-end counts:\n{counts}")
+    for name in ("e2e.interactions.all.mango", "e2e.interactions.fdr.mango"):
+        check_stage5_table(output / name, expected / name, tuple(range(11, 18)))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("driver", nargs="?", type=Path, default=Path("/opt/mango/src/mango_SRA.R"))
@@ -140,4 +163,5 @@ if __name__ == "__main__":
         check_mango(driver, Path(tmp))
         check_macs2(Path(tmp))
         check_stage5(driver, Path(tmp))
-    print("Mango Stage 1–3 outputs, invalid read ID, MACS2 peak and Stage 5 models/interactions verified.")
+        check_end_to_end(driver, Path(tmp))
+    print("Mango reference checks passed, including de novo peaks and significant interactions from FASTQ.")
