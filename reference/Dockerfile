@@ -1,4 +1,4 @@
-FROM ubuntu:24.04@sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486
+FROM ubuntu:24.04@sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486 AS analysis-tools
 
 SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
 ARG DEBIAN_FRONTEND=noninteractive
@@ -34,6 +34,7 @@ RUN python -m pip install --no-cache-dir --no-deps --only-binary=:all: --require
     CC=gcc CXX=g++ LDSHARED='gcc -shared' python -m pip install --no-cache-dir --no-deps --no-build-isolation \
         'https://files.pythonhosted.org/packages/source/M/MACS2/MACS2-2.2.6.tar.gz#sha256=ca9e43f8cf15312ace9afa0a9bf67e8072227376235b7b0f18dd2dcac17dea42'
 
+FROM analysis-tools AS reference
 ENV R_LIBS_SITE=/opt/mango/R-library
 COPY r-packages.lock Makevars /opt/mango/
 RUN mkdir -p "$R_LIBS_SITE" && \

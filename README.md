@@ -1,10 +1,10 @@
 # Mango ChIA-PET
 
-ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻し、PCR 重複除去前後の BEDPE を出力します。[移植計画と旧版との比較結果](docs/porting-plan.md)
+ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。[移植計画と旧版との比較結果](docs/porting-plan.md)
 
 ## 開発環境
 
-対象は Linux x86_64 と CPython 3.12 です。uv、rustup、C リンカーを用意し、プロジェクトのルートで実行します。Stage 2 のテストには Bowtie 1.3.1 の `bowtie` と `bowtie-build`、GNU `sort` を PATH に用意します。Rust の版は `rust-toolchain.toml`、Python と Rust の依存は `uv.lock` と `Cargo.lock` で固定しています。
+対象は Linux x86_64 と CPython 3.12 です。uv、rustup、C リンカーを用意し、プロジェクトのルートで実行します。全テストの実行には Bowtie 1.3.1 の `bowtie` と `bowtie-build`、GNU `sort`、MACS2 2.2.6 の `macs2`、BEDTools 2.30.0 の `bedtools` を PATH に用意します。Rust の版は `rust-toolchain.toml`、Python と Rust の依存は `uv.lock` と `Cargo.lock` で固定しています。
 
 ```sh
 uv sync --locked --python 3.12
@@ -54,6 +54,27 @@ uv run --locked mango-chiapet stage3 --outdir results --prefix tiny
 両端の染色体と開始座標が一致するペアのうち、最初の1件を `tiny.rmdup.bedpe` に残します。旧版と同じく、最初の端の染色体と 1,000 万 bp 区間でまとめ、区間が初めて現れた順に出力します。このファイルを旧版 Stage 4 に渡せます。
 
 `tiny.stats.txt` には Stage 3 の PET 集計5項目を記録し、既存の Stage 1 集計も保持します。合成6ペアの例では BEDPE は3行、うち重複1件を除いた2行が残ります。旧版の診断用 PET 距離分布 PDF は未移植です。
+
+## Stage 4
+
+Stage 3 の `.rmdup.bedpe` と同じ出力先・接頭辞を指定します。`--bedtoolsgenome` はマッピングに使った参照の染色体名と長さをタブ区切りで記したファイルです。ヒトのデータで MACS2 に断片長を推定させる例です。
+
+```sh
+uv run --locked mango-chiapet stage4 \
+  --outdir results --prefix sample --bedtoolsgenome /refs/hg38.chrom.sizes --gsize hs
+```
+
+各 PET のマップ済みの端について鎖の向きを反転し、`sample.tagAlign` を作ります。MACS2 が検出したピークは `sample_peaks.narrowPeak` に、両側を既定の 500 bp ずつ拡張して重なる区間と隣接区間を統合した結果は `sample_peaks.slopPeak` に書き出します。`--MACS_qvalue` の既定は 0.05 です。`--MACS_shiftsize 100` のように指定すると、MACS2 に `--nomodel --extsize 100` を渡せます。
+
+既存のピークを使う場合は、名前を第4列に持つ BED または narrowPeak を `--peakinput` で渡せます。gzip 入力にも対応します。下の例はピークを拡張・統合してから、blacklist に重なる区間を丸ごと除きます。
+
+```sh
+uv run --locked mango-chiapet stage4 \
+  --outdir results --prefix sample --bedtoolsgenome /refs/hg38.chrom.sizes \
+  --peakinput peaks.bed --peakslop 500 --blacklist blacklist.bed
+```
+
+この経路で生成するのは slopPeak と集計です。旧版 Stage 5 に続ける場合は、同じ接頭辞の tagAlign を別途用意します。`.stats.txt` の `peaks` は拡張前の件数です。既存ピークに BED ヘッダー行があれば、旧版と同じくこの件数に含みます。`mergedpeaks` は統合・blacklist 適用後の区間数です。最終区間が空なら旧版と同じく終了コード 1 を返します。失敗時には前回成功時の結果を保持します。
 
 ## wheel のビルド
 

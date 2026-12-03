@@ -16,13 +16,15 @@ jobs:
         run: |
           uv lock --check --python 3.12
           uv build --wheel --python 3.12
-      - name: Install Bowtie 1 for the Stage 2 integration tests
+      - name: Test the installed wheel with the reference Bowtie, MACS2 and BEDTools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bowtie=1.3.1-3
-      - name: Test the installed wheel
-        run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/mango-test"
-          uv pip install --no-index --python "$RUNNER_TEMP/mango-test/bin/python" dist/*.whl
-          cd "$RUNNER_TEMP"
-          mango-test/bin/python -I -m unittest discover -v -s "$GITHUB_WORKSPACE/tests"
+          image="mango-wheel-tools:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
+          docker build --target analysis-tools -t "$image" reference/
+          docker run --rm --network none --workdir /tmp \
+            -v "$GITHUB_WORKSPACE:/checkout:ro" -v "$(command -v uv):/usr/local/bin/uv:ro" \
+            "$image" bash -ec '
+              uv venv --python /usr/bin/python3.12 /tmp/mango-test
+              uv pip install --no-index --python /tmp/mango-test/bin/python /checkout/dist/*.whl
+              /tmp/mango-test/bin/python -I -m unittest discover -v -s /checkout/tests
+            '

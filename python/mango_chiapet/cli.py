@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import _core
+from .stage4 import build_tagalign, call_peaks, count_supplied_peaks, extend_peaks
 
 
 def boolean(value: str) -> bool:
@@ -177,6 +178,43 @@ def stage3(args):
         print(f"{key} : {value}")
 
 
+def stage4(args):
+    outdir = args.outdir.absolute()
+    bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
+    paths = [args.bedtoolsgenome, args.peakinput or bedpe]
+    if args.blacklist is not None:
+        paths.append(args.blacklist)
+    inputs = {path: path.stat() for path in paths}
+    outdir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=outdir, prefix=".mango-stage4-") as temporary:
+        directory = Path(temporary)
+        files = []
+        peaks = args.peakinput
+        if peaks is None:
+            tags = directory / "reads.tagAlign"
+            peaks = directory / "called.narrowPeak"
+            build_tagalign(bedpe, tags)
+            peak_count = call_peaks(args, tags, peaks)
+            files = [(tags, outdir / f"{args.prefix}.tagAlign"),
+                     (peaks, outdir / f"{args.prefix}_peaks.narrowPeak")]
+        else:
+            peak_count = count_supplied_peaks(peaks)
+        if peak_count == 0:
+            raise ValueError("MACS2 called no peaks" if args.peakinput is None else f"no peaks in {peaks}")
+        slop = directory / "merged.slopPeak"
+        merged_count = extend_peaks(args, peaks, slop)
+        files.append((slop, outdir / f"{args.prefix}_peaks.slopPeak"))
+        counts = {"mergedpeaks": merged_count, "peaks": peak_count}
+        publish(files, outdir, inputs,
+                stats=(directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts))
+    for key, value in counts.items():
+        print(f"{key} : {value}")
+
+
+def optional_path(value: str):
+    return None if value == "NULL" else Path(value)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="mango-chiapet",
@@ -203,12 +241,23 @@ def main() -> None:
                         help="use exact alignments for short reads (default TRUE)")
     second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")
     third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates")
-    for command in (first, second, third):
+    fourth = commands.add_parser("stage4", help="call, extend and merge peaks")
+    fourth.add_argument("--bedtoolsgenome", type=Path, required=True, help="chromosome sizes for BEDTools")
+    fourth.add_argument("--bedtoolspath", default="NULL", help="BEDTools executable (default: bedtools)")
+    fourth.add_argument("--macs2path", default="NULL", help="MACS2 executable (default: macs2)")
+    fourth.add_argument("--gsize", default="hs", help="effective genome size for MACS2 (default hs)")
+    fourth.add_argument("--MACS_qvalue", default="0.05", help="MACS2 q-value cutoff (default 0.05)")
+    fourth.add_argument("--MACS_shiftsize", default="NULL", help="fixed MACS2 extension size (default: fit model)")
+    fourth.add_argument("--peakslop", type=int, default=500, help="bp to extend peaks on each side (default 500)")
+    fourth.add_argument("--peakinput", type=optional_path, help="use supplied BED peaks with at least four columns")
+    fourth.add_argument("--blacklist", type=optional_path, help="exclude merged intervals overlapping this BED")
+    for command in (first, second, third, fourth):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
         command.add_argument("--prefix", default="mango", help="output filename prefix")
     first.set_defaults(run=stage1, stage=1)
     second.set_defaults(run=stage2, stage=2)
     third.set_defaults(run=stage3, stage=3)
+    fourth.set_defaults(run=stage4, stage=4)
     args = parser.parse_args()
     if args.command is None:
         parser.print_help()
