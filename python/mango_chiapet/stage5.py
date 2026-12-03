@@ -1,0 +1,170 @@
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from itertools import groupby
+import math
+from operator import itemgetter
+import os
+from pathlib import Path
+import subprocess
+from typing import NamedTuple
+
+from .stage4 import r_score
+
+
+class Peak(NamedTuple):
+    chrom: str
+    start: int
+    end: int
+    name: str
+
+    def distance_to(self, other):
+        return abs(self.start + self.end - other.start - other.end) / 2
+
+
+def peak_overlaps(args, reads, peaks):
+    bedtools = "bedtools" if args.bedtoolspath == "NULL" else args.bedtoolspath
+    slop = [bedtools, "slop", "-l", "0", "-r", str(args.extendreads), "-s", "-i", reads, "-g", args.bedtoolsgenome]
+    intersect = [bedtools, "intersect", "-wo", "-a", "stdin", "-b", peaks]
+    with subprocess.Popen(slop, stdout=subprocess.PIPE) as extended:
+        with subprocess.Popen(intersect, stdin=extended.stdout, stdout=subprocess.PIPE, text=True) as hits:
+            extended.stdout.close()  # Propagate a broken pipe if intersect exits early.
+            with hits.stdout:
+                for line in hits.stdout:
+                    yield line.rstrip("\n").split("\t")
+            if hits.wait():
+                raise subprocess.CalledProcessError(hits.returncode, intersect)
+        if extended.wait():
+            raise subprocess.CalledProcessError(extended.returncode, slop)
+
+
+def peak_depths(args, tags, peaks, output):
+    # The C++ map sorts the four BED fields as text and omits zero-depth peaks.
+    counts = Counter(tuple(hit[6:10]) for hit in peak_overlaps(args, tags, peaks))
+    with output.open("w") as out:
+        for fields, depth in sorted(counts.items()):
+            print(*fields, depth, ".", sep="\t", file=out)
+    return {(chrom, name): depth for (chrom, _, _, name), depth in counts.items()}
+
+
+def selected_chromosomes(args):
+    with args.bedtoolsgenome.open() as genome:
+        chromosomes = [line.split("\t", 1)[0] for line in genome if line.strip()]
+    chromosomes = [chrom for chrom in chromosomes if "_" not in chrom]
+    if args.chrominclude != "NULL":
+        chromosomes = args.chrominclude.split(",")
+    if args.chromexclude != "NULL":
+        excluded = set(args.chromexclude.split(","))
+        # In the legacy R expression x[-which(...)], no matches select zero rows.
+        if excluded.isdisjoint(chromosomes):
+            return []
+        chromosomes = [chrom for chrom in chromosomes if chrom not in excluded]
+    return chromosomes
+
+
+def collect_pet_ends(args, bedpe, selected, reads, events):
+    low, high = args.distcutrangemin, args.distcutrangemax
+    # The C++ distance filter receives integers; R uses the original bounds for binning.
+    min_bp, max_bp = int(low), int(high)
+    first, last = math.log10(low), math.log10(high)
+    step = (last - first) / 49
+    bins = [first + i * step for i in range(49)] + [last]
+    same, different = [0] * 50, [0] * 50
+    with bedpe.open() as source, reads.open("w") as ends, events.open("w") as markers:
+        for number, line in enumerate(source, 1):
+            fields = line.rstrip("\r\n").split("\t")
+            if len(fields) < 10:
+                raise ValueError(f"{bedpe}, line {number}: expected 10 BEDPE columns")
+            c1, s1, e1, c2, s2, e2, name, _, strand1, strand2 = fields[:10]
+            if c1 == c2 and c1 != "*":
+                # Legacy makeDistanceFile truncates each midpoint before subtraction.
+                distance = (int(s2) + int(e2)) // 2 - (int(s1) + int(e1)) // 2
+                if min_bp < distance < max_bp:
+                    counts = same if strand1 == strand2 else different
+                    counts[bisect_right(bins, math.log10(distance)) - 1] += 1
+                if c1 in selected:
+                    print(c1, name, "PET", ".", sep="\t", file=markers)
+            for mate, (chrom, start, end, strand) in enumerate(
+                ((c1, s1, e1, strand1), (c2, s2, e2, strand2)), 1
+            ):
+                if chrom != "*" and chrom in selected:
+                    print(chrom, start, end, name, mate, strand, sep="\t", file=ends)
+    return bins, same, different
+
+
+def distance_table(bins, same, different, biascut, output):
+    # The legacy diagnostic requires at least one finite log2(S/D).
+    if not any(s and d for s, d in zip(same, different)):
+        raise ValueError("no distance bin contains both same- and different-strand PETs")
+    cutoff = math.nan
+    with output.open("w") as out:
+        print("bins", "Scounts", "Dcounts", "S_over_D", "percentSelf", sep="\t", file=out)
+        for edge, s, d in zip(bins, same, different, strict=True):
+            bp = 10 ** edge
+            ratio = s / d if d else (math.inf if s else math.nan)
+            bias = (d - s) / (s + d) if s + d else math.nan
+            if math.isnan(cutoff) and bias < biascut:
+                cutoff = float(format(bp, ".5g"))
+            print(r_score(str(bp)), s, d, r_score(str(ratio)), r_score(str(bias)), sep="\t", file=out)
+    return cutoff
+
+
+def count_pairs(args, peaks, reads, events, cutoff):
+    peak_info = {}
+    with events.open("a") as out:
+        for hit in peak_overlaps(args, reads, peaks):
+            chrom, start, end, peak = hit[6:10]
+            if (chrom, peak) not in peak_info:
+                peak_info[chrom, peak] = Peak(chrom, int(start), int(end), peak)
+            print(chrom, hit[3], hit[4], peak, sep="\t", file=out)
+    reads.unlink()
+
+    # Group on disk by (chromosome, full PET name). Repeated names share all of
+    # their mate hits in findPairs, including hits from singly mapped or trans PETs.
+    subprocess.run(["sort", "-T", events.parent, "-t", "\t", "-k1,1", "-k2,2", "-o", events, events],
+                   env={**os.environ, "LC_ALL": "C"}, check=True)
+    pairs = defaultdict(Counter)
+    with events.open() as source:
+        rows = (line.rstrip("\n").split("\t") for line in source)
+        for (chrom, _), group in groupby(rows, key=itemgetter(0, 1)):
+            multiplicity = 0
+            left, right = Counter(), Counter()
+            for _, _, kind, peak in group:
+                if kind == "PET":
+                    multiplicity += 1
+                else:
+                    hits = left if kind == "1" else right
+                    hits[peak_info[chrom, peak]] += 1
+            if not multiplicity:
+                continue
+            for p1, n1 in left.items():
+                for p2, n2 in right.items():
+                    a, b = (p2, p1) if p1.start > p2.start else (p1, p2)
+                    if cutoff < a.distance_to(b) < args.maxinteractingdist:
+                        pairs[chrom][a, b] += multiplicity * n1 * n2
+    return pairs
+
+
+def preprocess(args, bedpe, tags, peaks, directory: Path):
+    if not 0 < args.distcutrangemin < args.distcutrangemax:
+        raise ValueError("expected 0 < --distcutrangemin < --distcutrangemax")
+    depths = peak_depths(args, tags, peaks, directory / "peaks.depth")
+    chromosomes = selected_chromosomes(args)
+    reads, events = directory / "ends.bed", directory / "events.tsv"
+    bins, same, different = collect_pet_ends(args, bedpe, set(chromosomes), reads, events)
+    cutoff = distance_table(bins, same, different, args.biascut, directory / "distance.txt")
+    pairs = count_pairs(args, peaks, reads, events, cutoff)
+
+    number = 0
+    with (directory / "candidates.tsv").open("w") as out:
+        print("chrom1\tstart1\tend1\tchrom2\tstart2\tend2\tname\tpeak1\tpeak2\tPETs\tdistance\tdepth_product",
+              file=out)
+        for chrom in chromosomes:
+            # Old findPairs keys are joined by a literal colon before sorting.
+            counts = pairs[chrom]
+            for a, b in sorted(counts, key=lambda pair: pair[0].name + ":" + pair[1].name):
+                number += 1
+                depth1 = depths.get((chrom, a.name), 0)
+                depth2 = depths.get((chrom, b.name), 0)
+                print(*a[:3], *b[:3], f"pair_{number}", depth1, depth2, counts[a, b],
+                      format(a.distance_to(b), ".15g"), depth1 * depth2, sep="\t", file=out)
+    return cutoff, number

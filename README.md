@@ -1,6 +1,6 @@
 # Mango ChIA-PET
 
-ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。解析後は Stage 6 で中間ファイルを圧縮できます。[移植計画と旧版との比較結果](docs/porting-plan.md)
+ChIA-PET 解析ツール Mango の Python・Rust 移植版です。Stage 1 でペア FASTQ のリンカー分類とトリミングを行い、Stage 2 で `same` の両端をマッピングします。Stage 3 で両端をペアに戻して PCR 重複を除き、Stage 4 でピークを検出・統合します。Stage 5 の前処理で相互作用の候補対を集計し、Stage 6 で中間ファイルを圧縮できます。[移植計画と旧版との比較結果](docs/porting-plan.md)
 
 ## 開発環境
 
@@ -75,6 +75,29 @@ uv run --locked mango-chiapet stage4 \
 ```
 
 この経路で生成するのは slopPeak と集計です。旧版 Stage 5 に続ける場合は、同じ接頭辞の tagAlign を別途用意します。`.stats.txt` の `peaks` は拡張前の件数です。既存ピークに BED ヘッダー行があれば、旧版と同じくこの件数に含みます。`mergedpeaks` は統合・blacklist 適用後の区間数です。最終区間が空なら旧版と同じく終了コード 1 を返します。失敗時には前回成功時の結果を保持します。
+
+## Stage 5 の前処理
+
+`stage5-preprocess` は Stage 3 の `.rmdup.bedpe`、Stage 4 の `.tagAlign` と `_peaks.slopPeak`、同じ参照の染色体長を読み込みます。合成122 PET の比較例はリポジトリのルートから実行できます。
+
+```sh
+mkdir -p results/stage5
+cp tests/fixtures/stage5/inputs/model* results/stage5/
+uv run --locked mango-chiapet stage5-preprocess --outdir results/stage5 --prefix model \
+  --bedtoolsgenome tests/fixtures/stage5/inputs/genome.tsv
+```
+
+| 出力 | 内容と合成例での結果 |
+|---|---|
+| `model_peaks.slopPeak.depth` | tagAlign の各端を鎖の向きに既定で120 bp延長し、重なったタグ数をピークごとに記録します。この例では12ピークです。 |
+| `model.distance.txt` | 同一染色体上の PET を距離の対数で50ビンに分け、同鎖数・異鎖数・比・自己ライゲーションのバイアスを記録します。最初にバイアスが 0.05 を下回るビンから求めた閾値は 1,456.3 bp です。 |
+| `model.candidates.tsv` | BEDPE の元の鎖で各端を延長し、両端が重なるピーク対に PET を集計します。ピーク中心間の距離が閾値を超え、上限の 1,000,000 bp 未満となる観測対は47対です。 |
+
+候補対表の先頭11列は旧版の詳細出力と共通です。`peak1`・`peak2` は各ピークの深度、`PETs` はその対を支持する PET 数です。末尾の `depth_product` は2つの深度の積で、次のモデル当てはめに使います。P 値・Q 値・有意判定は今後の実装範囲です。
+
+`--extendreads` は両方の重なり判定に使います。距離閾値の推定範囲は `--distcutrangemin`・`--distcutrangemax`（既定 1,000〜100,000 bp、両端を除く）、バイアスの閾値は `--biascut`、候補対の距離上限は `--maxinteractingdist` で指定できます。同鎖・異鎖の両方が入るビンが1つもない場合は旧版と同じく失敗します。両方が入るビンがあってもバイアス条件を満たすビンがなければ、閾値は `NA`、候補は0対です。
+
+候補対の対象は既定で染色体長ファイルの順に並び、名前に `_` を含む染色体を除きます。`--chrominclude` で対象と順序、`--chromexclude` で除外対象をカンマ区切りで指定できます。旧版と同様、明示した除外名が対象染色体に1つもなければ候補は0対です。深度表と距離分布は染色体の選択前に全入力から求めます。
 
 ## Stage 6
 

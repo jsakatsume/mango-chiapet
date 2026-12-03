@@ -1,5 +1,6 @@
 import argparse
 import fcntl
+import math
 import os
 import subprocess
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from . import _core
 from .stage4 import build_tagalign, call_peaks, count_supplied_peaks, extend_peaks
+from .stage5 import preprocess
 from .stage6 import archive_intermediates
 
 
@@ -221,6 +223,23 @@ def optional_path(value: str):
     return None if value == "NULL" else Path(value)
 
 
+def stage5_preprocess(args):
+    outdir = args.outdir.absolute()
+    bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
+    tags = outdir / f"{args.prefix}.tagAlign"
+    peaks = outdir / f"{args.prefix}_peaks.slopPeak"
+    inputs = {path: path.stat() for path in (bedpe, tags, peaks, args.bedtoolsgenome)}
+    with TemporaryDirectory(dir=outdir, prefix=".mango-stage5-") as temporary:
+        directory = Path(temporary)
+        cutoff, number = preprocess(args, bedpe, tags, peaks, directory)
+        files = [(directory / "peaks.depth", outdir / f"{peaks.name}.depth"),
+                 (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt"),
+                 (directory / "candidates.tsv", outdir / f"{args.prefix}.candidates.tsv")]
+        publish(files, outdir, inputs)
+    print(f"self-ligation cutoff = {'NA' if math.isnan(cutoff) else cutoff}")
+    print(f"putative interactions : {number}")
+
+
 def stage6(args):
     if not args.outdir.exists():
         print(f"Stage 6 source directory not found, skipping: {args.outdir}")
@@ -256,8 +275,10 @@ def main() -> None:
     second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")
     third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates")
     fourth = commands.add_parser("stage4", help="call, extend and merge peaks")
-    fourth.add_argument("--bedtoolsgenome", type=Path, required=True, help="chromosome sizes for BEDTools")
-    fourth.add_argument("--bedtoolspath", default="NULL", help="BEDTools executable (default: bedtools)")
+    fifth = commands.add_parser("stage5-preprocess", help="estimate the self-ligation cutoff and group candidate pairs")
+    for command in (fourth, fifth):
+        command.add_argument("--bedtoolsgenome", type=Path, required=True, help="chromosome sizes for BEDTools")
+        command.add_argument("--bedtoolspath", default="NULL", help="BEDTools executable (default: bedtools)")
     fourth.add_argument("--macs2path", default="NULL", help="MACS2 executable (default: macs2)")
     fourth.add_argument("--gsize", default="hs", help="effective genome size for MACS2 (default hs)")
     fourth.add_argument("--MACS_qvalue", default="0.05", help="MACS2 q-value cutoff (default 0.05)")
@@ -265,14 +286,22 @@ def main() -> None:
     fourth.add_argument("--peakslop", type=int, default=500, help="bp to extend peaks on each side (default 500)")
     fourth.add_argument("--peakinput", type=optional_path, help="use supplied BED peaks with at least four columns")
     fourth.add_argument("--blacklist", type=optional_path, help="exclude merged intervals overlapping this BED")
+    fifth.add_argument("--extendreads", type=int, default=120, help="strand-aware read extension in bp")
+    fifth.add_argument("--distcutrangemin", type=float, default=1000, help="lower PET distance for cutoff estimation")
+    fifth.add_argument("--distcutrangemax", type=float, default=100000, help="upper PET distance for cutoff estimation")
+    fifth.add_argument("--biascut", type=float, default=0.05, help="self-ligation bias threshold")
+    fifth.add_argument("--maxinteractingdist", type=float, default=1000000, help="exclusive upper peak-pair distance")
+    fifth.add_argument("--chrominclude", default="NULL", help="comma-separated chromosomes to include in pair grouping")
+    fifth.add_argument("--chromexclude", default="NULL", help="comma-separated chromosomes to exclude from pair grouping")
     sixth = commands.add_parser("stage6", help="gzip and verify intermediate files, then remove the originals")
-    for command in (first, second, third, fourth, sixth):
+    for command in (first, second, third, fourth, fifth, sixth):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
         command.add_argument("--prefix", default="mango", help="output filename prefix")
     first.set_defaults(run=stage1, stage=1)
     second.set_defaults(run=stage2, stage=2)
     third.set_defaults(run=stage3, stage=3)
     fourth.set_defaults(run=stage4, stage=4)
+    fifth.set_defaults(run=stage5_preprocess, stage=5)
     sixth.set_defaults(run=stage6, stage=6)
     args = parser.parse_args()
     if args.command is None:
