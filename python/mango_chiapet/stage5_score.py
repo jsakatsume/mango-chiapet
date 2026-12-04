@@ -1,7 +1,6 @@
 """Multiple testing and final interaction tables for Stage 5."""
 
 from contextlib import nullcontext
-import sys
 
 import numpy as np
 from scipy.special import digamma
@@ -59,7 +58,7 @@ def write_interactions(args, directory, cutoff, number, chromosomes):
         try:
             predictions, p_values, possible = fit_models(args, directory, cutoff, number, chromosomes)
         except InsufficientPairs as exc:
-            print(f"{exc}. Writing empty interaction tables.", file=sys.stderr)
+            args.log.warning(f"{exc}. Writing empty interaction tables.")
             return 0
 
         q_values = adjust_pvalues(p_values, args.corrMethod, possible if args.MHT == "all" else number)

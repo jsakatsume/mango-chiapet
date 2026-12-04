@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from mango_chiapet.cli import bowtie_quality_option
+from run_history import records
 
 
 TINY = Path(__file__).resolve().parent / "fixtures/tiny"
@@ -85,6 +86,11 @@ class Stage2Tests(unittest.TestCase):
         for mode, mapped in (("TRUE", False), ("FALSE", True)):
             with self.subTest(shortreads=mode):
                 self.stage2("--quality-encoding", "legacy", "--shortreads", mode, "--threads", "2")
+                log = self.out / "tiny.mango.log"
+                quality_records = records(log, "quality_encoding")[-2:]
+                self.assertEqual([(r["mate"], r["requested"], r["resolved"]) for r in quality_records],
+                                 [("R1", "legacy", "solexa"), ("R2", "legacy", "phred64")])
+                self.assertEqual(records(log, "end")[-1]["counts"]["R2 reads processed"], 6)
                 for mate, quality in ((1, "$"), (2, "!")):
                     sam = (self.out / f"tiny_{mate}.same.sam").read_text()
                     rows = [line.split("\t") for line in sam.splitlines()]
@@ -138,11 +144,17 @@ class Stage2Tests(unittest.TestCase):
 
         # Fail only the second sort, after the first SAM has been produced.
         sort = self.out / "sort"
-        sort.write_text('#!/bin/sh\ncase "$*" in *tiny_2.same.sam*) exit 17;; esac\nexec /usr/bin/sort "$@"\n')
+        sort.write_text('#!/bin/sh\ncase "$*" in --version) exit 2;; '
+                        '*tiny_2.same.sam*) echo "sort diagnostic for R2" >&2; exit 17;; esac\nexec /usr/bin/sort "$@"\n')
         sort.chmod(0o755)
         result = self.stage2(check=False, env={**os.environ, "PATH": f"{self.out}:{os.environ['PATH']}"})
         self.assertEqual(result.returncode, 1)
         self.assertIn("17", result.stderr)
+        log = self.out / "tiny.mango.log"
+        end = records(log, "end")[-1]
+        self.assertIn("sort diagnostic for R2", end["error"])
+        self.assertEqual(end["operation"], "sort R2 SAM")
+        self.assertIsNone(records(log, "tool")[-1]["version"])
         for mate in (1, 2):
             self.assertEqual((self.out / f"tiny_{mate}.same.sam").read_text(), f"previous mate {mate}")
         self.assertEqual(list(self.out.glob(".mango-stage2-*")), [])

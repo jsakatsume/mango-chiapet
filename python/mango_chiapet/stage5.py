@@ -6,7 +6,6 @@ from operator import itemgetter
 import os
 from pathlib import Path
 import subprocess
-import sys
 from typing import NamedTuple
 
 from .stage4 import r_score
@@ -26,8 +25,9 @@ def peak_overlaps(args, reads, peaks):
     bedtools = "bedtools" if args.bedtoolspath == "NULL" else args.bedtoolspath
     slop = [bedtools, "slop", "-l", "0", "-r", str(args.extendreads), "-s", "-i", reads, "-g", args.bedtoolsgenome]
     intersect = [bedtools, "intersect", "-wo", "-a", "stdin", "-b", peaks]
-    with subprocess.Popen(slop, stdout=subprocess.PIPE) as extended:
-        with subprocess.Popen(intersect, stdin=extended.stdout, stdout=subprocess.PIPE, text=True) as hits:
+    with args.log.tool_stderr(bedtools, "BEDTools slop and intersect") as stderr, \
+            subprocess.Popen(slop, stdout=subprocess.PIPE, stderr=stderr) as extended:
+        with subprocess.Popen(intersect, stdin=extended.stdout, stdout=subprocess.PIPE, stderr=stderr, text=True) as hits:
             extended.stdout.close()  # Propagate a broken pipe if intersect exits early.
             with hits.stdout:
                 for line in hits.stdout:
@@ -66,8 +66,7 @@ def selected_chromosomes(args):
         excluded = set(chromosome_names(args.chromexclude))
         unmatched = excluded.difference(chromosomes)
         if unmatched:
-            print(f"Warning: --chromexclude: no match among selected chromosomes: {', '.join(sorted(unmatched))}",
-                  file=sys.stderr)
+            args.log.warning(f"Warning: --chromexclude: no match among selected chromosomes: {', '.join(sorted(unmatched))}")
         chromosomes = [chrom for chrom in chromosomes if chrom not in excluded]
     return chromosomes
 
@@ -128,8 +127,9 @@ def count_pairs(args, peaks, reads, events, cutoff):
     reads.unlink()
 
     # Group by chromosome and BEDPE row so only the two ends of one PET can pair.
-    subprocess.run(["sort", "-T", events.parent, "-t", "\t", "-k1,1", "-k2,2", "-o", events, events],
-                   env={**os.environ, "LC_ALL": "C"}, check=True)
+    args.log.run(["sort", "-T", events.parent, "-t", "\t", "-k1,1", "-k2,2", "-o", events, events],
+                 env={**os.environ, "LC_ALL": "C"}, operation="sort peak overlaps", check=True)
+    args.log.operation = "count candidate pairs"
     pairs = defaultdict(Counter)
     with events.open() as source:
         rows = (line.rstrip("\n").split("\t") for line in source)
@@ -147,10 +147,12 @@ def count_pairs(args, peaks, reads, events, cutoff):
 
 
 def preprocess(args, bedpe, tags, peaks, directory: Path, chromosomes):
+    args.log.operation = "preprocess candidate pairs"
     if not 0 < args.distcutrangemin < args.distcutrangemax:
         raise ValueError("expected 0 < --distcutrangemin < --distcutrangemax")
     depths = peak_depths(args, tags, peaks, directory / "peaks.depth")
     reads, events = directory / "ends.bed", directory / "events.tsv"
+    args.log.operation = "estimate self-ligation cutoff from PET distances"
     bins, same, different = collect_pet_ends(args, bedpe, set(chromosomes), reads)
     cutoff = distance_table(bins, same, different, args.biascut, directory / "distance.txt")
     pairs = count_pairs(args, peaks, reads, events, cutoff)

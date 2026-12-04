@@ -16,6 +16,8 @@ from mango_chiapet.stage4 import build_tagalign
 from mango_chiapet.stage5_model import spline_predictions
 from mango_chiapet.stage5_score import adjust_pvalues
 
+from run_history import analysis_files, records
+
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
 FIXTURE = Path(__file__).parent / "fixtures/stage5"
@@ -30,6 +32,7 @@ class Stage5Tests(unittest.TestCase):
         tmp = TemporaryDirectory(prefix="mango stage5 ")
         self.addCleanup(tmp.cleanup)
         self.work = shutil.copytree(FIXTURE / "inputs", Path(tmp.name) / "results")
+        self.log = self.work / "model.mango.log"
         self.depth = self.work / "model_peaks.slopPeak.depth"
         self.distance = self.work / "model.distance.txt"
         self.candidates = self.work / "model.candidates.tsv"
@@ -41,6 +44,8 @@ class Stage5Tests(unittest.TestCase):
 
     def test_preprocessing_matches_legacy(self):
         log = self.stage5().stdout.splitlines()
+        end = records(self.log, "end")[-1]
+        self.assertEqual((end["stage"], end["counts"]["putative interactions"]), ("stage5-preprocess", 47))
         self.assertTrue(self.distance.with_suffix(".pdf").read_bytes().startswith(b"%PDF-"))
         self.assertFalse((self.work / "model.models.pdf").exists())
         self.assertIn("self-ligation cutoff = 1456.3", log)
@@ -119,6 +124,7 @@ class Stage5Tests(unittest.TestCase):
         result = self.assert_reference_interactions("--chromexclude", "chrM")
         self.assertIn("warning", result.stderr.lower())
         self.assertEqual(result.stderr.count("chrM"), 1)
+        self.assertIn("chrM", records(self.log, "warning")[-1]["message"])
 
     def test_repeated_chromosome_is_counted_once(self):
         self.assert_reference_interactions("--chrominclude", "chr1, chr1,")
@@ -194,6 +200,8 @@ class Stage5Tests(unittest.TestCase):
 
     def test_two_fits_match_legacy_tables_and_predictions(self):
         log = self.stage5("--numofbins", "8", command="stage5-model").stdout.splitlines()
+        end = records(self.log, "end")[-1]
+        self.assertEqual((end["stage"], end["counts"]["possible pairs"]), ("stage5-model", 65))
         self.assertIn("model fit 1: 118 PETs, 65 possible pairs", log)
         self.assertIn("model fit 2: 92 PETs, 65 possible pairs", log)
         expected = FIXTURE / "expected"
@@ -272,10 +280,11 @@ class Stage5Tests(unittest.TestCase):
 
     def test_unavailable_model_preserves_complete_previous_fit(self):
         self.stage5("--numofbins", "8", command="stage5-model")
-        before = {p: p.read_bytes() for p in self.work.glob("model*")}
+        before = analysis_files(self.work.glob("model*"), self.log)
         result = self.stage5("--maxinteractingdist", "2000", command="stage5-model", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("at least four candidate pairs", result.stderr)
+        self.assertEqual(records(self.log, "end")[-1]["status"], "failed")
         self.assertEqual({p: p.read_bytes() for p in before}, before)
         self.assertFalse(list(self.work.glob(".mango-stage5-*")))
 
@@ -371,10 +380,11 @@ class Stage5Tests(unittest.TestCase):
 
     def test_failed_fit_preserves_final_tables_and_stats(self):
         self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
-        before = {p: p.read_bytes() for p in self.work.glob("model*")}
+        before = analysis_files(self.work.glob("model*"), self.log)
         result = self.stage5("--maxinteractingdist", "3000", "--reportallpairs", command="stage5", check=False)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(before, {p: p.read_bytes() for p in self.work.glob("model*")})
+        self.assertEqual(before, analysis_files(self.work.glob("model*"), self.log))
+        self.assertEqual(records(self.log, "end")[-1]["status"], "failed")
         self.assertFalse(list(self.work.glob(".mango-stage5-*")))
 
     def test_correction_methods_match_r_with_ties_missing_and_unobserved_pairs(self):

@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from mango_chiapet.stage4 import build_tagalign, r_score
+from run_history import analysis_files, records
 
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
@@ -19,6 +20,7 @@ class Stage4Tests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
         self.out = self.work / "output"
+        self.log = self.out / "tiny.mango.log"
         self.genome = self.work / "genome.tsv"
         self.genome.write_text("chr1\t20000\n")
         self.supplied = self.work / "supplied peaks.bed"
@@ -62,10 +64,11 @@ class Stage4Tests(unittest.TestCase):
                              b"chr1\t5003\t5156\tpeak_1\t1252\t.\t45\t128.9561\t125.24354\t76\n")
             self.assertEqual((self.out / "tiny_peaks.slopPeak").read_bytes(), b"chr1\t4503\t5656\tspeak_1\n")
 
-        before = {p.name: p.read_bytes() for p in self.out.iterdir()}
+        before = analysis_files(self.out.iterdir(), self.log)
         for tool in ("--bedtoolspath", "--macs2path"):
             self.assertEqual(self.stage4(*args, tool, self.work / "missing", check=False).returncode, 1)
-            self.assertEqual({p.name: p.read_bytes() for p in self.out.iterdir()}, before)
+            self.assertEqual(analysis_files(self.out.iterdir(), self.log), before)
+            self.assertEqual(records(self.log, "end")[-1]["status"], "failed")
 
     def test_tagalign_skips_each_unmapped_end_and_reverses_strands(self):
         bedpe = self.work / "pets.bedpe"
@@ -103,7 +106,8 @@ class Stage4Tests(unittest.TestCase):
         self.assertEqual(result.stdout, "mergedpeaks : 2\npeaks : 3\n")
         slop = self.out / "tiny_peaks.slopPeak"
         self.assertEqual(slop.read_bytes(), b"chr1\t0\t820\tspeak_1\nchr1\t10500\t11545\tspeak_2\n")
-        self.assertEqual({p.name for p in self.out.iterdir()}, {slop.name, "tiny.stats.txt"})
+        self.assertEqual({p.name for p in self.out.iterdir()}, {slop.name, "tiny.stats.txt", self.log.name})
+        self.assertEqual([r["program"] for r in records(self.log, "tool")], ["bedtools"])
         tags = self.out / "tiny.tagAlign"
         tags.write_text("existing Stage 5 input\n")
         blacklist = self.work / "blacklist.bed"
@@ -119,7 +123,7 @@ class Stage4Tests(unittest.TestCase):
     def test_empty_results_and_failed_bedtools_preserve_outputs(self):
         args = ("--peakinput", self.supplied)
         self.stage4(*args)
-        before = {p.name: p.read_bytes() for p in self.out.iterdir()}
+        before = analysis_files(self.out.iterdir(), self.log)
         blacklist = self.work / "blacklist.bed"
         blacklist.write_text("chr1\t0\t20000\n")
         self.assertIn("no peak intervals", self.stage4(*args, "--blacklist", blacklist, check=False).stderr)
@@ -128,7 +132,8 @@ class Stage4Tests(unittest.TestCase):
             result = self.stage4(*args, check=False)
             self.assertEqual(result.returncode, 1)
             self.assertIn("Stage 4 failed", result.stderr)
-            self.assertEqual({p.name: p.read_bytes() for p in self.out.iterdir()}, before)
+            self.assertEqual(analysis_files(self.out.iterdir(), self.log), before)
+            self.assertEqual(records(self.log, "end")[-1]["status"], "failed")
 
     def test_macs2_calls_no_peaks(self):
         self.out.mkdir()
@@ -137,4 +142,14 @@ class Stage4Tests(unittest.TestCase):
         result = self.stage4("--gsize", "20000", "--MACS_shiftsize", "100", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("MACS2 called no peaks", result.stderr)
-        self.assertEqual([p.name for p in self.out.iterdir()], [fixture.name])
+        self.assertEqual({p.name for p in self.out.iterdir()}, {fixture.name, self.log.name})
+        self.assertIn("MACS2 called no peaks", records(self.log, "end")[-1]["error"])
+
+    def test_log_cannot_append_to_input(self):
+        self.out.mkdir()
+        self.log.hardlink_to(self.supplied)
+        original = self.supplied.read_bytes()
+        result = self.stage4("--peakinput", self.supplied, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("log would overwrite an input", result.stderr)
+        self.assertEqual(self.supplied.read_bytes(), original)

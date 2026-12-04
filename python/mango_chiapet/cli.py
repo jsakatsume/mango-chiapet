@@ -9,9 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import _core
+from .run_log import run_log
 from .stage4 import build_tagalign, call_peaks, count_supplied_peaks, extend_peaks
 from .stage5 import preprocess, selected_chromosomes
-from .stage6 import archive_intermediates
+from .stage6 import SUFFIXES, archive_intermediates
 
 
 def boolean(value: str) -> bool:
@@ -65,7 +66,8 @@ def locked_output_directory(outdir):
         os.close(fd)
 
 
-def publish(files, outdir, inputs, *, stats=None, remove=()):
+def publish(files, outdir, inputs, log, *, stats=None, remove=()):
+    log.operation = "publish outputs"
     with locked_output_directory(outdir):
         input_paths = set()
         for path, previous in inputs.items():
@@ -105,16 +107,46 @@ def publish(files, outdir, inputs, *, stats=None, remove=()):
                 else:
                     dest.unlink()
             raise
+        log.written.extend(dest.absolute() for source, dest in files if source is not None)
+        log.removed.extend(dest.absolute() for source, dest in files if source is None)
 
 
-def stage1(args):
+def stage_inputs(args):
+    outdir = args.outdir.absolute()
+    if args.stage == 1:
+        try:
+            return [path for pair in input_pairs(args) for path in pair]
+        except (OSError, ValueError):
+            # Discovery failed before we could record the individual FASTQ paths.
+            with run_log(args, [p for p in (args.fastqdir, args.fastq1, args.fastq2) if p is not None]):
+                raise
+    if args.stage in (2, 3):
+        extension = "fastq" if args.stage == 2 else "sam"
+        return [outdir / f"{args.prefix}_{mate}.same.{extension}" for mate in (1, 2)]
+    bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
+    if args.stage == 4:
+        paths = [args.bedtoolsgenome, args.peakinput or bedpe]
+        return paths if args.blacklist is None else [*paths, args.blacklist]
+    if args.stage == 5:
+        return [bedpe, outdir / f"{args.prefix}.tagAlign", outdir / f"{args.prefix}_peaks.slopPeak", args.bedtoolsgenome]
+    if not outdir.exists():
+        return []
+    paths = []
+    for suffix in SUFFIXES:
+        source = outdir / (args.prefix + suffix)
+        archive = source.with_suffix(source.suffix + ".gz")
+        paths.append(archive if not source.exists() and archive.exists() else source)
+    return paths
+
+
+def stage1(args, paths):
     if not 0 <= args.minlength <= args.maxlength:
         raise ValueError("expected 0 <= --minlength <= --maxlength")
     if not args.linkerA or (not args.singlelinker and not args.linkerB):
         raise ValueError("expected a non-empty sequence for each enabled linker")
-    pairs = input_pairs(args)
-    inputs = {path: path.stat() for pair in pairs for path in pair}
-    args.outdir.mkdir(parents=True, exist_ok=True)
+    pairs = list(zip(paths[::2], paths[1::2], strict=True))
+    inputs = {path: path.stat() for path in paths}
+    args.log.operation = "classify paired FASTQ reads"
     with TemporaryDirectory(dir=args.outdir, prefix=".mango-stage1-") as temporary:
         directory = Path(temporary)
         total, same, chim, ambi = _core.parse_fastq(
@@ -122,14 +154,15 @@ def stage1(args):
             (args.minlength, args.maxlength), args.keepempty,
         )
         # Preserve the spelling and order of Mango's Results section.
-        counts = (f"ambigious PETs : {ambi}\nchimeric PETs : {chim}\n"
-                  f"same PETs : {same}\ntotal PETs : {total}\n")
+        counts = {"ambigious PETs": ambi, "chimeric PETs": chim, "same PETs": same, "total PETs": total}
+        args.log.counts.update(counts)
+        summary = "".join(f"{key} : {value}\n" for key, value in counts.items())
         stats = directory / "stats.txt"
-        stats.write_text("Results:\n" + counts, encoding="ascii")
+        stats.write_text("Results:\n" + summary, encoding="ascii")
         files = [(p, args.outdir / f"{args.prefix}_{p.name}") for p in sorted(directory.glob("*.fastq"))]
         files.append((stats, args.outdir / f"{args.prefix}.stats.txt"))
-        publish(files, args.outdir, inputs)
-    print(counts, end="")
+        publish(files, args.outdir, inputs, args.log)
+    print(summary, end="")
 
 
 def bowtie_quality_option(path: Path, encoding: str) -> str:
@@ -152,64 +185,68 @@ def bowtie_quality_option(path: Path, encoding: str) -> str:
     return "--solexa-quals" if has_equals and not has_a else "--phred64-quals"
 
 
-def stage2(args):
+def stage2(args, fastqs):
     if args.threads < 1:
         raise ValueError("--threads must be positive")
     outdir = args.outdir.absolute()
-    fastqs = [outdir / f"{args.prefix}_{mate}.same.fastq" for mate in (1, 2)]
     inputs = {path: path.stat() for path in fastqs}
-    encodings = [bowtie_quality_option(path, args.quality_encoding) for path in fastqs]
+    args.log.operation = "determine FASTQ quality encoding"
+    encodings = []
+    for mate, path in enumerate(fastqs, 1):
+        option = bowtie_quality_option(path, args.quality_encoding)
+        encodings.append(option)
+        args.log.record("quality_encoding", mate=f"R{mate}", requested=args.quality_encoding,
+                        resolved=option.removeprefix("--").removesuffix("-quals"))
     mode = ["-v", "0"] if args.shortreads else ["-n", "2", "-l", "50", "--best"]
     options = ["-S", *mode, "-k", "1", "--chunkmbs", "500", "--sam-nohead", "--mapq", "40",
                "-m", "1", "--threads", str(args.threads)]
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage2-") as temporary:
         files = []
-        for fastq, encoding in zip(fastqs, encodings, strict=True):
+        for mate, (fastq, encoding) in enumerate(zip(fastqs, encodings, strict=True), 1):
             dest = fastq.with_suffix(".sam")
             sam = Path(temporary) / dest.name
-            subprocess.run([args.bowtiepath, *options, encoding, "-x", args.bowtieref, fastq, sam],
-                           check=True)
-            subprocess.run(["sort", "-t", ".", "-k", "2", "-n", f"--parallel={args.threads}",
-                            "-o", sam, sam], env={**os.environ, "LC_ALL": "C"}, check=True)
+            args.log.run([args.bowtiepath, *options, encoding, "-x", args.bowtieref, fastq, sam],
+                         operation=f"map R{mate} with Bowtie", mate=f"R{mate}", check=True)
+            args.log.run(["sort", "-t", ".", "-k", "2", "-n", f"--parallel={args.threads}",
+                          "-o", sam, sam], operation=f"sort R{mate} SAM", env={**os.environ, "LC_ALL": "C"}, check=True)
             files.append((sam, dest))
-        publish(files, outdir, inputs)
+        publish(files, outdir, inputs, args.log)
 
 
-def stage3(args):
+def stage3(args, sams):
     from .diagnostics import plot_pet_distances
 
     if args.npets4dist < -1:
         raise ValueError("--npets4dist must be nonnegative or -1 for all PETs")
     outdir = args.outdir.absolute()
-    sams = [outdir / f"{args.prefix}_{mate}.same.sam" for mate in (1, 2)]
     inputs = {path: path.stat() for path in sams}
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage3-") as temporary:
         directory = Path(temporary)
+        args.log.operation = "pair SAM reads and remove duplicate PETs"
         values = _core.build_bedpe(*sams, directory)
         keys = ("aligned PETs", "duplicate PETs", "interchromosomal PETs",
                 "intrachromosomal PETs", "nonduplicate PETs")
         counts = dict(zip(keys, values, strict=True))
+        args.log.counts.update(counts)
         files = [(directory / "raw.bedpe", outdir / f"{args.prefix}.bedpe"),
                  (directory / "unique.bedpe", outdir / f"{args.prefix}.rmdup.bedpe")]
         pdf = directory / "PET.distances.pdf"
         dest = outdir / f"{args.prefix}.{pdf.name}"
+        args.log.operation = "plot PET distances"
         plotted = plot_pet_distances(directory / "unique.bedpe", pdf, args.npets4dist)
         if plotted:
             files.append((pdf, dest))
-        publish(files, outdir, inputs, remove=() if plotted else (dest,),
+        else:
+            args.log.warning("Skipping PET distance PDF: density requires at least two positive distances.")
+        publish(files, outdir, inputs, args.log, remove=() if plotted else (dest,),
                 stats=(directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts))
     for key, value in counts.items():
         print(f"{key} : {value}")
 
 
-def stage4(args):
+def stage4(args, paths):
     outdir = args.outdir.absolute()
-    bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
-    paths = [args.bedtoolsgenome, args.peakinput or bedpe]
-    if args.blacklist is not None:
-        paths.append(args.blacklist)
     inputs = {path: path.stat() for path in paths}
-    outdir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage4-") as temporary:
         directory = Path(temporary)
         files = []
@@ -217,11 +254,13 @@ def stage4(args):
         if peaks is None:
             tags = directory / "reads.tagAlign"
             peaks = directory / "called.narrowPeak"
-            build_tagalign(bedpe, tags)
+            args.log.operation = "build tagAlign from BEDPE"
+            build_tagalign(paths[1], tags)
             peak_count = call_peaks(args, tags, peaks)
             files = [(tags, outdir / f"{args.prefix}.tagAlign"),
                      (peaks, outdir / f"{args.prefix}_peaks.narrowPeak")]
         else:
+            args.log.operation = "read supplied peaks"
             peak_count = count_supplied_peaks(peaks)
         if peak_count == 0:
             raise ValueError("MACS2 called no peaks" if args.peakinput is None else f"no peaks in {peaks}")
@@ -229,7 +268,8 @@ def stage4(args):
         merged_count = extend_peaks(args, peaks, slop)
         files.append((slop, outdir / f"{args.prefix}_peaks.slopPeak"))
         counts = {"mergedpeaks": merged_count, "peaks": peak_count}
-        publish(files, outdir, inputs,
+        args.log.counts.update(counts)
+        publish(files, outdir, inputs, args.log,
                 stats=(directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts))
     for key, value in counts.items():
         print(f"{key} : {value}")
@@ -239,18 +279,19 @@ def optional_path(value: str):
     return None if value == "NULL" else Path(value)
 
 
-def stage5(args):
+def stage5(args, paths):
     from .diagnostics import plot_distance_bias
 
     outdir = args.outdir.absolute()
-    bedpe = outdir / f"{args.prefix}.rmdup.bedpe"
-    tags = outdir / f"{args.prefix}.tagAlign"
-    peaks = outdir / f"{args.prefix}_peaks.slopPeak"
-    inputs = {path: path.stat() for path in (bedpe, tags, peaks, args.bedtoolsgenome)}
+    bedpe, tags, peaks, _ = paths
+    inputs = {path: path.stat() for path in paths}
+    args.log.operation = "select chromosomes"
     chromosomes = selected_chromosomes(args)
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage5-") as temporary:
         directory = Path(temporary)
         cutoff, number = preprocess(args, bedpe, tags, peaks, directory, chromosomes)
+        args.log.counts["putative interactions"] = number
+        args.log.record("self_ligation_cutoff", bp=None if math.isnan(cutoff) else cutoff)
         files = [(directory / "peaks.depth", outdir / f"{peaks.name}.depth"),
                  (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt"),
                  (directory / "distance.pdf", outdir / f"{args.prefix}.distance.pdf")]
@@ -260,6 +301,7 @@ def stage5(args):
         if args.command == "stage5-model":
             from .stage5_model import fit_models, write_predictions
 
+            args.log.operation = "fit background models"
             predictions, _, _ = fit_models(args, directory, cutoff, number, chromosomes)
             write_predictions(directory / "model-predictions.tsv", predictions)
             for path in [*sorted(directory.glob("*_model.*.text")), directory / "model-predictions.tsv"]:
@@ -267,11 +309,14 @@ def stage5(args):
         elif args.command == "stage5":
             from .stage5_score import write_interactions
 
+            args.log.operation = "score interactions"
             significant = write_interactions(args, directory, cutoff, number, chromosomes)
+            args.log.counts["significant interactions"] = significant
             for path in directory.glob("interactions.*.mango"):
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))
             counts = {"putative interactions": number, "significant interactions": significant}
             stats = (directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts)
+        args.log.operation = "plot distance bias"
         plot_distance_bias(directory / "distance.txt", directory / "distance.pdf", cutoff, args.biascut)
         remove = []
         if args.command != "stage5-preprocess":
@@ -281,19 +326,21 @@ def stage5(args):
                 files.append((pdf, dest))
             else:
                 remove.append(dest)
-        publish(files, outdir, inputs, stats=stats, remove=remove)
+        publish(files, outdir, inputs, args.log, stats=stats, remove=remove)
     print(f"self-ligation cutoff = {'NA' if math.isnan(cutoff) else cutoff}")
     print(f"putative interactions : {number}")
     if args.command == "stage5":
         print(f"significant interactions : {significant}")
 
 
-def stage6(args):
-    if not args.outdir.exists():
-        print(f"Stage 6 source directory not found, skipping: {args.outdir}")
+def stage6(args, paths):
+    if not paths:
+        message = f"Stage 6 source directory not found, skipping: {args.outdir}"
+        print(message)
+        args.log.record("skip", message=message)
         return
     with locked_output_directory(args.outdir):
-        archive_intermediates(args.outdir, args.prefix)
+        archive_intermediates(paths, args.log)
 
 
 def main() -> None:
@@ -367,7 +414,7 @@ def main() -> None:
     sixth = commands.add_parser("stage6", help="gzip and verify intermediate files, then remove the originals")
     for command in (first, second, third, fourth, fifth, model, score, sixth):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
-        command.add_argument("--prefix", default="mango", help="output filename prefix")
+        command.add_argument("--prefix", default="mango", help="output filename prefix, also used for <prefix>.mango.log")
     first.set_defaults(run=stage1, stage=1)
     second.set_defaults(run=stage2, stage=2)
     third.set_defaults(run=stage3, stage=3)
@@ -383,6 +430,8 @@ def main() -> None:
     try:
         if not args.prefix or Path(args.prefix).name != args.prefix or args.prefix in {".", ".."}:
             raise ValueError("--prefix must be a filename")
-        args.run(args)
+        paths = stage_inputs(args)
+        with run_log(args, paths) as args.log:
+            args.run(args, paths)
     except (OSError, ValueError, OverflowError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Stage {args.stage} failed: {error}\n")

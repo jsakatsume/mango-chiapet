@@ -1,7 +1,6 @@
 import gzip
 from decimal import Decimal
 from pathlib import Path
-import subprocess
 
 
 def build_tagalign(bedpe: Path, tags: Path):
@@ -33,8 +32,8 @@ def r_score(field: str) -> str:
 def call_peaks(args, tags: Path, peaks: Path) -> int:
     model = [] if args.MACS_shiftsize == "NULL" else ["--nomodel", "--extsize", args.MACS_shiftsize]
     macs2 = "macs2" if args.macs2path == "NULL" else args.macs2path
-    subprocess.run([macs2, "callpeak", "-t", tags, *model, "-g", args.gsize, "-f", "BED",
-                    "-n", "mango", "--outdir", peaks.parent, "-q", args.MACS_qvalue], check=True)
+    args.log.run([macs2, "callpeak", "-t", tags, *model, "-g", args.gsize, "-f", "BED",
+                  "-n", "mango", "--outdir", peaks.parent, "-q", args.MACS_qvalue], check=True)
     raw = peaks.parent / "mango_peaks.narrowPeak"
     count = 0
     with raw.open() as source, peaks.open("w") as output:
@@ -69,7 +68,7 @@ def extend_peaks(args, peaks: Path, slop: Path) -> int:
     for name, command in steps:
         result = directory / name
         with result.open("wb") as output:
-            subprocess.run([bedtools, *command], stdout=output, check=True)
+            args.log.run([bedtools, *command], stdout=output, check=True)
 
     count = 0
     with result.open("rb") as source, slop.open("wb") as output:

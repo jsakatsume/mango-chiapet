@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from mango_chiapet.stage6 import archive_file
+from run_history import records
 
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
@@ -18,6 +19,7 @@ class Stage6Tests(unittest.TestCase):
         tmp = TemporaryDirectory(prefix="mango stage6 ")
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name)
+        self.log = self.out / "tiny.mango.log"
         self.command = [CLI, "stage6", "--outdir", self.out, "--prefix", "tiny"]
 
     def test_archive_all_rerun_and_resume_at_stage3(self):
@@ -33,7 +35,7 @@ class Stage6Tests(unittest.TestCase):
         result = subprocess.run(self.command, check=True, capture_output=True, text=True)
         self.assertEqual(result.stdout.count("archived and removed source:"), 8)
         archives = {self.out / (name + ".gz"): data for name, data in files.items()}
-        self.assertEqual({p.name for p in self.out.iterdir()}, {p.name for p in archives} | retained.keys())
+        self.assertEqual({p.name for p in self.out.iterdir()}, {p.name for p in archives} | retained.keys() | {self.log.name})
         for archive, data in archives.items():
             self.assertEqual(gzip.decompress(archive.read_bytes()), data)
         for name, data in retained.items():
@@ -70,6 +72,11 @@ class Stage6Tests(unittest.TestCase):
         self.assertEqual((self.out / "tiny_1.same.fastq.gz").read_bytes(), b"ignored while source is empty")
         self.assertFalse(source.exists())
         self.assertEqual(gzip.decompress(archive.read_bytes()), b"new data")
+        end = records(self.log, "end")[-1]
+        self.assertEqual(end["status"], "failed")
+        self.assertEqual(end["written"], [str(archive)])
+        self.assertEqual(end["removed"], [str(source)])
+        self.assertIn(str(bad), end["error"])
 
         for path in (bad, empty_gz):
             path.with_suffix("").write_bytes(b"recovered")
@@ -123,5 +130,23 @@ class Stage6Tests(unittest.TestCase):
         self.assertEqual(first.returncode, 0)
         self.assertEqual((stdout + second.stdout).count("archived and removed source:"), 2)
         self.assertEqual((stdout + second.stdout).count("already archived:"), 2)
-        for archive in self.out.iterdir():
+        for archive in self.out.glob("*.gz"):
             self.assertEqual(gzip.decompress(archive.read_bytes()), archive.stem.encode())
+        history = records(self.log)
+        ids = {row["run_id"] for row in history}
+        self.assertEqual(len(ids), 2)
+        for run_id in ids:
+            run = [row for row in history if row["run_id"] == run_id]
+            self.assertEqual(run[0]["event"], "start")
+            self.assertEqual(run[-1]["event"], "end")
+            self.assertEqual(run[-1]["status"], "success")
+            self.assertEqual(sum(row["event"] == "archive" for row in run), 8)
+        self.assertEqual(sorted(len(row["written"]) for row in history if row["event"] == "end"), [0, 2])
+
+    def test_missing_directory_records_skip(self):
+        out = self.out / "missing"
+        result = subprocess.run([*self.command, "--outdir", out], check=True, capture_output=True, text=True)
+        self.assertIn("source directory not found", result.stdout)
+        log = out / self.log.name
+        self.assertEqual(list(out.iterdir()), [log])
+        self.assertEqual([r["event"] for r in records(log)], ["start", "skip", "end"])

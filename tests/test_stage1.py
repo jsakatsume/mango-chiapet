@@ -6,6 +6,8 @@ import sysconfig
 from tempfile import TemporaryDirectory
 import unittest
 
+from run_history import analysis_files, records
+
 
 PROJECT = Path(__file__).resolve().parents[1]
 TINY = PROJECT / "tests/fixtures/tiny"
@@ -88,7 +90,8 @@ class Stage1Tests(unittest.TestCase):
         one.write_bytes(left)
         two.write_bytes(gzip.compress(right))
         self.stage1(*args)
-        original = {p.name: p.read_bytes() for p in self.output.iterdir()}
+        log = self.output / "mango.mango.log"
+        original = analysis_files(self.output.iterdir(), log)
         errors = [
             (b"", gzip.compress(right), "Empty FASTQ input"),
             (left, gzip.compress(right.replace(b"@SRR000.2", b"@other.2")), "ID mismatch at PET 2"),
@@ -105,7 +108,8 @@ class Stage1Tests(unittest.TestCase):
                 failure = self.stage1(*args, check=False)
                 self.assertEqual(failure.returncode, 1)
                 self.assertIn(error, failure.stderr)
-                self.assertEqual({p.name: p.read_bytes() for p in self.output.iterdir()}, original)
+                self.assertEqual(analysis_files(self.output.iterdir(), log), original)
+                self.assertEqual(records(log, "end")[-1]["status"], "failed")
 
     def test_unmatched_or_mixed_directory_inputs(self):
         args = ("--fastqdir", self.work)
@@ -116,7 +120,9 @@ class Stage1Tests(unittest.TestCase):
         for mate in (1, 2):
             (self.work / f"b_{mate}.fastq.gz").touch()
         self.assertIn("mixed FASTQ naming", self.stage1(*args, check=False).stderr)
-        self.assertFalse(self.output.exists())
+        log = self.output / "mango.mango.log"
+        self.assertEqual(list(self.output.iterdir()), [log])
+        self.assertEqual([r["status"] for r in records(log, "end")], ["failed", "failed"])
 
     @unittest.skipUnless(ENCODE.is_dir(), "local ENCSR404FPI baseline unavailable")
     def test_encode_baseline(self):

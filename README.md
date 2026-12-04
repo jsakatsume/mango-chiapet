@@ -12,6 +12,25 @@ uv run --locked mango-chiapet --help
 uv run --locked python -I -m unittest discover -v -s tests
 ```
 
+## 実行履歴
+
+各ステージは `<outdir>/<prefix>.mango.log` に1行1件の JSON を追記します。`stage5-preprocess` と `stage5-model` も個別に記録します。各行の `time` は UTC、`run_id` はコマンドを1回実行するごとに付くIDです。同じ接頭辞で並行実行した場合も、同じIDの行をたどれば1回分の履歴を読めます。
+
+| `event` | 確認できる内容 |
+|---|---|
+| `start` | ステージ名、移植版のバージョン、入力パス、作業ディレクトリ、既定値を含む実行パラメーター |
+| `tool`・`tool_stderr` | 外部コマンドの名前・バージョンと、実行中の標準エラー出力。版を取得できなかった場合は `version` が `null` |
+| `quality_encoding`・`warning` | Stage 2 が R1・R2 それぞれに採用した品質形式、移植版が出した警告 |
+| `end` | 成否、所要秒数、件数、実際に書き込んだファイル（`written`）と削除したファイル（`removed`）。失敗時は処理名（`operation`）と原因（`error`） |
+
+たとえば `jq` があれば、次のコマンドで実行順にステージ・成否・実行ID・失敗理由を一覧できます。
+
+```sh
+jq -r 'select(.event == "end") | [.stage, .status, .run_id, (.error // "")] | @tsv' results/tiny.mango.log
+```
+
+`.stats.txt` には解析件数が入ります。失敗した再実行もログに残ります。Stage 6 では一部の圧縮に成功した後で別のファイルの検証に失敗する場合があり、そのときも `written` と `removed` で完了分を確認できます。出力先がまだない場合はログ用に作成します。Stage 6 で元ディレクトリがなければ、スキップした履歴だけが残ります。
+
 ## Stage 1
 
 合成6ペアの例をプロジェクトのルートから実行できます。

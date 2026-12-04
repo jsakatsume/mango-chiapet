@@ -7,6 +7,7 @@ import unittest
 import numpy as np
 
 from mango_chiapet.diagnostics import pet_density
+from run_history import records
 
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
@@ -138,6 +139,42 @@ class Stage3Tests(unittest.TestCase):
         self.assertEqual(self.stage3(check=False).returncode, 1)
         self.assertEqual([p.read_bytes() for p in outputs], previous)
         self.assertEqual(list(self.out.glob(".mango-stage3-*")), [])
+
+    def test_run_history_across_failure_and_retry(self):
+        write_sams(self.out, MATES)
+        self.stage3()
+        outputs = [self.out / f"tiny.{suffix}" for suffix in ("bedpe", "rmdup.bedpe", "PET.distances.pdf", "stats.txt")]
+        previous = [path.read_bytes() for path in outputs]
+        log = self.out / "tiny.mango.log"
+        first = log.read_bytes()
+        with (self.out / "tiny_1.same.sam").open("a") as sam:
+            sam.write("read_1/1\t0\tchr1\t1\t0\t1M\t*\t0\t0\tA\t*\n")
+        self.assertEqual(self.stage3(check=False).returncode, 1)
+        self.assertEqual([path.read_bytes() for path in outputs], previous)
+        failed = log.read_bytes()
+        self.assertTrue(failed.startswith(first))
+        write_sams(self.out, MATES)
+        self.stage3("--npets4dist", "0")
+        self.assertTrue(log.read_bytes().startswith(failed))
+        history = records(log)
+        starts = [r for r in history if r["event"] == "start"]
+        ends = [r for r in history if r["event"] == "end"]
+        self.assertEqual(len({r["run_id"] for r in starts}), 3)
+        self.assertEqual([r["run_id"] for r in starts], [r["run_id"] for r in ends])
+        self.assertTrue(all(r["stage"] == "stage3" and r["time"] for r in history))
+        self.assertTrue(all(r["elapsed_seconds"] >= 0 for r in ends))
+        self.assertTrue(starts[0]["version"])
+        self.assertEqual(starts[0]["inputs"], [str(self.out / f"tiny_{mate}.same.sam") for mate in (1, 2)])
+        self.assertEqual(starts[0]["parameters"]["npets4dist"], 1_000_000)
+        self.assertEqual([r["status"] for r in ends], ["success", "failed", "success"])
+        self.assertEqual(set(ends[0]["written"]), {str(path) for path in outputs})
+        self.assertEqual(ends[0]["counts"]["aligned PETs"], 7)
+        self.assertEqual(ends[1]["written"], [])
+        self.assertEqual(ends[1]["removed"], [])
+        self.assertIn("SAM", ends[1]["operation"])
+        self.assertIn("R1", ends[1]["error"])
+        self.assertIn("read_1", ends[1]["error"])
+        self.assertEqual(ends[2]["removed"], [str(self.out / "tiny.PET.distances.pdf")])
 
     def test_density_matches_r_and_sampling_precedes_positive_distance_filter(self):
         # Fixed R 4.6.2 density(log10(...)) grid, including the equal-distance fallback.

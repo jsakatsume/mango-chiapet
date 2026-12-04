@@ -178,6 +178,7 @@ def fit_models(args, directory, cutoff, number, chromosomes):
         # Both tests use the original observed PET count, including enriched pairs.
         p_values = binom.sf(pets - 1, total_pets, p_binom)
         print(f"model fit {iteration}: {total_pets} PETs, {total_combos} possible pairs")
+        args.log.counts.update({f"model fit {iteration} PETs": total_pets, "possible pairs": total_combos})
         if iteration == 1:
             # R zeros the PET count of enriched pairs but retains their x values and bin membership.
             fit_pets = np.where(p_values < 1 / total_combos, 0, pets)

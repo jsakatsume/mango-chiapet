@@ -1,7 +1,6 @@
 """Diagnostic figures from Mango Stage 3 and Stage 5."""
 
 from itertools import islice
-import sys
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -41,7 +40,6 @@ def plot_pet_distances(bedpe, pdf, limit):
         distances = np.fromiter((int(row[4]) - int(row[1]) for row in fields), dtype=np.int64)
     values = np.log10(distances[distances > 0])
     if len(values) < 2:
-        print("Skipping PET distance PDF: density requires at least two positive distances.", file=sys.stderr)
         return False
     x, y = pet_density(values)
     fig = Figure(figsize=(7, 7), layout="constrained")

@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
+from run_history import records
 
 CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
 FIXTURE = Path(__file__).resolve().parent / "fixtures/end_to_end"
@@ -30,6 +31,16 @@ class EndToEndTests(unittest.TestCase):
                                         cwd=work, env={**os.environ, "LC_ALL": "C"}, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, f"{stage}\n{result.stdout}\n{result.stderr}")
 
+            log = out / "e2e.mango.log"
+            self.assertEqual([r["stage"] for r in records(log, "start")], [stage[0] for stage in stages])
+            for row in records(log, "end"):
+                self.assertEqual(row["status"], "success")
+                self.assertTrue(row["written"])
+                self.assertTrue(row["counts"])
+            tools = records(log, "tool")
+            self.assertEqual({r["program"] for r in tools}, {"sort", "macs2", "bedtools", "bowtie"})
+            self.assertTrue(all(r["version"] for r in tools))
+            self.assertEqual([r["resolved"] for r in records(log, "quality_encoding")], ["phred33", "phred33"])
             subprocess.run(["sha256sum", "--check", "--quiet", FIXTURE / "outputs.sha256"], cwd=out, check=True)
             expected = FIXTURE / "expected"
             self.assertEqual((out / "e2e.stats.txt").read_text(), "Results:\n" + (expected / "counts.txt").read_text())
