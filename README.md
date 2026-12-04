@@ -39,7 +39,9 @@ uv run --locked mango-chiapet stage2 \
 
 `tiny_{1,2}.same.fastq` を片端ずつマッピングし、GNU sort で並べたヘッダーなしの `tiny_{1,2}.same.sam` を保存します。既定は短鎖向けの完全一致（`-v 0`）で、`--shortreads FALSE` は旧版の長鎖設定（`-n 2 -l 50 --best`）を使います。`--threads` の既定は1です。Bowtie の実行ファイルは `--bowtiepath` で指定できます。
 
-品質スコア形式は旧版に合わせ、各 mate の先頭最大1万件の FASTQ ヘッダーから選びます。ヘッダーに `0` があれば Phred+33、なければ `=` があり `A` がない場合に Solexa、それ以外は Phred+64 です。両端の処理が成功してから SAM を配置するため、失敗時には既存の SAM 2本を保持します。
+品質スコア形式の既定は Phred+33（`--quality-encoding phred33`）です。Phred+64 の入力には `--quality-encoding phred64`、Solexa の入力には `--quality-encoding solexa` を指定します。どの形式も R1・R2 の両方に適用されます。
+
+過去の解析で使った自動判定を再現するには `--quality-encoding legacy` を指定します。R1・R2 ごとに先頭最大1万件の FASTQ ヘッダーを調べ、`0` があれば Phred+33、`0` がなく `=` があり `A` がなければ Solexa、それ以外は Phred+64 を使います。どの指定でも、両端の処理が成功してから SAM を配置するため、失敗時には既存の SAM 2本を保持します。
 
 ## Stage 3
 

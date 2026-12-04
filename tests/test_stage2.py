@@ -1,3 +1,4 @@
+from itertools import product
 import os
 from pathlib import Path
 import random
@@ -39,7 +40,7 @@ class Stage2Tests(unittest.TestCase):
         subprocess.run([CLI, "stage1", "--outdir", self.out, "--prefix", "tiny",
                         "--fastq1", TINY / "tiny_1.fastq", "--fastq2", TINY / "tiny_2.fastq"],
                        capture_output=True, check=True)
-        self.stage2("--threads", "2")
+        self.stage2("--quality-encoding", "legacy", "--threads", "2")
         for mate in (1, 2):
             name = f"tiny_{mate}.same.sam"
             self.assertEqual((self.out / name).read_bytes(), (TINY / "expected" / name).read_bytes())
@@ -50,7 +51,24 @@ class Stage2Tests(unittest.TestCase):
         self.assertEqual((self.out / "tiny.stats.txt").read_bytes(),
                          b"Results:\n" + (TINY / "expected/counts.txt").read_bytes())
 
-    def test_alignment_modes_encoding_per_mate_and_sort_order(self):
+    def test_fixed_quality_encodings_ignore_headers(self):
+        seq = self.sequence[200:260]
+        # The same FASTQ quality '@' yields a distinct SAM quality for each encoding.
+        encodings = ((None, "@"), ("phred33", "@"), ("phred64", "!"), ("solexa", "$"))
+        for comment in ("comment", "comment0"):
+            for mate in (1, 2):
+                fastq = self.out / f"tiny_{mate}.same.fastq"
+                fastq.write_text(f"@read/{mate} {comment}\n{seq}\n+\n{'@' * len(seq)}\n")
+
+            for mode, (encoding, quality) in product(("TRUE", "FALSE"), encodings):
+                with self.subTest(comment=comment, shortreads=mode, encoding=encoding):
+                    args = () if encoding is None else ("--quality-encoding", encoding)
+                    self.stage2("--shortreads", mode, *args)
+                    for mate in (1, 2):
+                        sam = (self.out / f"tiny_{mate}.same.sam").read_text()
+                        self.assertEqual(sam.rstrip("\n").split("\t")[10], quality * len(seq), f"R{mate}")
+
+    def test_legacy_alignment_modes_encoding_per_mate_and_sort_order(self):
         ordered = ["optical", "zebra", "read.2", "read.2z", "read.12"]
         exact = self.sequence[200:260]
         mismatch = ("A" if exact[0] != "A" else "C") + exact[1:]
@@ -66,7 +84,7 @@ class Stage2Tests(unittest.TestCase):
 
         for mode, mapped in (("TRUE", False), ("FALSE", True)):
             with self.subTest(shortreads=mode):
-                self.stage2("--shortreads", mode, "--threads", "2")
+                self.stage2("--quality-encoding", "legacy", "--shortreads", mode, "--threads", "2")
                 for mate, quality in ((1, "$"), (2, "!")):
                     sam = (self.out / f"tiny_{mate}.same.sam").read_text()
                     rows = [line.split("\t") for line in sam.splitlines()]
@@ -90,7 +108,7 @@ class Stage2Tests(unittest.TestCase):
             (record + header_zero, "--phred64-quals"),
         ):
             fastq.write_bytes(record * 9_999 + final_records)
-            self.assertEqual(bowtie_quality_option(fastq), expected)
+            self.assertEqual(bowtie_quality_option(fastq, "legacy"), expected)
 
     def test_errors_preserve_both_existing_sams(self):
         for mate in (1, 2):
@@ -99,10 +117,17 @@ class Stage2Tests(unittest.TestCase):
         second = self.out / "tiny_2.same.fastq"
         shutil.copyfile(TINY / "expected" / first.name, first)
         self.assertIn(second.name, self.stage2(check=False).stderr)
-        second.touch()
-        self.assertIn("empty Stage 1 FASTQ", self.stage2(check=False).stderr)
-        second.write_text("invalid\n")
-        self.assertIn("does not start with '@'", self.stage2(check=False).stderr)
+        for data, error in (("", "empty Stage 1 FASTQ"), ("invalid\n", "does not start with '@'")):
+            second.write_text(data)
+            for encoding in (None, "phred33", "phred64", "solexa", "legacy"):
+                with self.subTest(data=data, encoding=encoding):
+                    args = () if encoding is None else ("--quality-encoding", encoding)
+                    result = self.stage2(*args, check=False)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(error, result.stderr)
+                    for mate in (1, 2):
+                        sam = self.out / f"tiny_{mate}.same.sam"
+                        self.assertEqual(sam.read_text(), f"previous mate {mate}")
         shutil.copyfile(TINY / "expected" / second.name, second)
         for args in (("--threads", "0"), ("--bowtieref", self.out / "missing-index"),
                      ("--bowtiepath", self.out / "missing-bowtie")):

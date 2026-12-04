@@ -132,14 +132,16 @@ def stage1(args):
     print(counts, end="")
 
 
-def bowtie_quality_option(path: Path) -> str:
-    # Legacy findScore examines FASTQ headers, including mate comments.
+def bowtie_quality_option(path: Path, encoding: str) -> str:
     with path.open("rb") as fastq:
         first = fastq.read(1)
         if not first:
             raise ValueError(f"empty Stage 1 FASTQ: {path}")
         if first != b"@":
             raise ValueError(f"Stage 1 FASTQ does not start with '@': {path}")
+        if encoding != "legacy":
+            return f"--{encoding}-quals"
+        # Legacy findScore examines FASTQ headers, including mate comments.
         fastq.seek(0)
         has_a = has_equals = False
         for header in islice(fastq, 0, 40_000, 4):
@@ -156,7 +158,7 @@ def stage2(args):
     outdir = args.outdir.absolute()
     fastqs = [outdir / f"{args.prefix}_{mate}.same.fastq" for mate in (1, 2)]
     inputs = {path: path.stat() for path in fastqs}
-    encodings = [bowtie_quality_option(path) for path in fastqs]
+    encodings = [bowtie_quality_option(path, args.quality_encoding) for path in fastqs]
     mode = ["-v", "0"] if args.shortreads else ["-n", "2", "-l", "50", "--best"]
     options = ["-S", *mode, "-k", "1", "--chunkmbs", "500", "--sam-nohead", "--mapq", "40",
                "-m", "1", "--threads", str(args.threads)]
@@ -316,6 +318,9 @@ def main() -> None:
     second = commands.add_parser("stage2", help="map same-linker reads with Bowtie 1 and sort SAM")
     second.add_argument("--bowtieref", required=True, help="Bowtie 1 index basename")
     second.add_argument("--bowtiepath", default="bowtie", help="Bowtie 1 executable")
+    second.add_argument("--quality-encoding", choices=("phred33", "phred64", "solexa", "legacy"), default="phred33",
+                        help="FASTQ quality encoding for both mates (default: phred33). "
+                             "Use legacy to reproduce the per-mate FASTQ header heuristic.")
     second.add_argument("--shortreads", type=boolean, nargs="?", const=True, default=True,
                         help="use exact alignments for short reads (default TRUE)")
     second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")

@@ -1,6 +1,6 @@
 # Mango 移植版のレビュー後修正計画
 
-2026-12-04 合意。修正前の基準は Python・Rust 移植版のコミット `897ff58`。工程1・2は完了。次回は工程3「Stage 2 の品質形式」から着手する。解析結果の正しさと再実行時の追跡を優先し、P値・Q値の微小な計算差には既存の許容差を適用する。[独立レビュー](independent-port-review.html)・[移植時の検証記録](porting-plan.md)
+2026-12-04 合意。修正前の基準は Python・Rust 移植版のコミット `897ff58`。工程1〜3は完了。次回は工程4「実行履歴を `.mango.log` に残す」から着手する。解析結果の正しさと再実行時の追跡を優先し、P値・Q値の微小な計算差には既存の許容差を適用する。[独立レビュー](independent-port-review.html)・[移植時の検証記録](porting-plan.md)
 
 ## 最初に行うこと
 
@@ -41,11 +41,11 @@ Stage 3 は別々の SAM から R1・R2 を照合する段階で、Stage 5 は�
 
 ## 3. Stage 2 の品質形式
 
-`stage2` に `--quality-encoding` を追加する。選択肢は `phred33`（新しい既定）、`phred64`、`solexa`、`legacy`。先頭の FASTQ ヘッダーから形式を選ぶ従来の処理は `legacy` で使い、R1・R2 ごとに判定する。
+`stage2` に `--quality-encoding` を追加した。選択肢は `phred33`（新しい既定）、`phred64`、`solexa`、`legacy`。`legacy` は従来どおり R1・R2 ごとに先頭最大1万件の FASTQ ヘッダーから形式を選ぶ。
 
-- [ ] **完了条件**　既定値と各明示指定で、ヘッダーに `0` を足しても同じ品質形式が Bowtie に渡る。`legacy` では mate ごとの従来の判定と SAM を再現する。短鎖・長鎖の両モードをテストする。
+- [x] **完了条件**　短鎖・長鎖の両モードで、同じ入力のヘッダーに `0` を加えても、既定と3種類の形式指定でそれぞれ期待した SAM 品質値を得た。`legacy` では R1 が Solexa、R2 が Phred+64 と判定される合成入力で、両モードの SAM 計4本が修正前の `facd973` の出力とバイト単位で一致した。
 
-既存の `bowtie_quality_option` を従来方式に利用する。入力が空の場合など、形式判定と同じ関数内で行っている検査も各選択肢で確認する。[Stage 2 の CLI と Bowtie 呼び出し](../python/mango_chiapet/cli.py)・[品質形式のテスト](../tests/test_stage2.py)
+2026-12-04、修正前はヘッダーのコメントを `comment` から `comment0` に変えるだけで、FASTQ 品質文字 `@` に対する SAM の出力が `!` から `@` に変わることを再現した。修正後は空ファイルと先頭が `@` でないファイルを省略時・全指定で検出し、前回の SAM 2本を保持した。修正版の wheel で、新しい既定を使った合成 FASTQ から Stage 5 最終表までの通し解析を含む全51テストが成功した。[Stage 2 の CLI と Bowtie 呼び出し](../python/mango_chiapet/cli.py)・[品質形式のテスト](../tests/test_stage2.py)
 
 ## 4. 実行履歴を `.mango.log` に残す
 
