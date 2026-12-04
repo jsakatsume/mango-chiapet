@@ -60,9 +60,9 @@ class RunLog:
         if program not in self.tools:
             self.tools.add(program)
             try:
-                probe = subprocess.run([program, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                probe = subprocess.run([program, "--version"], capture_output=True,
                                        timeout=10, text=True, errors="replace")
-                lines = probe.stdout.strip().splitlines()
+                lines = (probe.stdout.strip() or probe.stderr.strip()).splitlines()
                 tool_version = lines[0] if probe.returncode == 0 and lines else None
             except (OSError, subprocess.TimeoutExpired):
                 tool_version = None
