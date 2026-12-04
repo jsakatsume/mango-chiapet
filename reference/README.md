@@ -538,3 +538,49 @@ if [ ! -f rep1.tagAlign ]; then
 fi
 sha256sum -c "$PROJECT/reference/encode-rep1-full.sha256"
 ```
+
+## K562 RAD21 反復1の Stage 1 比較
+
+GSE59395 の試料 GSM1436264（SRX652235）は ENCODE の ENCSR000FDB に対応する。SRA の元ファイル名、圧縮サイズ、MD5 を ENCODE の公開 FASTQ の登録値と照合し、R1/R2 の相互リンクと各ランのペア数も確認した。今回の対象は生物学的反復1のライブラリ ENCLB555ABA。全量は技術反復2つを合わせた253,613,068ペア。[GEO 試料](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1436264)・[ENCODE 実験](https://www.encodeproject.org/experiments/ENCSR000FDB/)・[SRA の元ファイル情報](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=sra&id=SRX652235&rettype=full&retmode=xml)
+
+| 生物学的／技術反復 | ライブラリ | GEO 旧登録のラン | ENCODE のラン | R1 / R2 | 全ペア数 |
+|---|---|---|---|---|---:|
+| 1 / 1 | ENCLB555ABA | SRR1514665 | SRR8659143 | ENCFF002ENW / ENCFF002ENX | 115,140,018 |
+| 1 / 2 | ENCLB555ABA | SRR1514666 | SRR8659142 | ENCFF002ABR / ENCFF002ABS | 138,473,050 |
+| 2 / 1（対象外） | ENCLB555ABB | SRR1514667 | SRR8659141 | ENCFF002ABU / ENCFF002ABT | 148,398,674 |
+
+入力は共用サーバーの `/work2/ChIA-PET/GSE59395_Snyder_K562/fastq/Rad21_K562_{1,2}.fastq.gz`。`dump.sh` と `cat.sh` によれば、上表の旧登録3ランを `fastq-dump --split-files` で展開し、mate ごとに表の順で連結している。両反復が入った共有ファイルを `data/local/ENCSR000FDB/pooled-fastq` から参照する。反復1を全量で使う際は両端とも最初の2ランだけを取り出し、ラン別の件数と境界の ID を確認する。
+
+Heidari らの Methods に掲載されたリンカー A/B の逆相補配列の先頭10塩基は、固定旧版がリード中で検索する `GTTGGATAAG` / `GTTGGAATGT` と一致する。両方を完全一致で検索し、旧版既定の `--keepempty FALSE`、トリミング後15〜25 bp（両端）を使う。次の Stage 2 用に Bowtie 1.3.1 の `/work/Database/bowtie-indexes/UCSC-hg19` を選び、`bowtie-inspect -s` で chr1〜22・chrX・chrY・chrM の25配列と長さを確認した。[ライブラリのリンカー](https://www.asc.ohio-state.edu/statistics/statgen/joul_aut2014/heidariGenomeRes14.pdf#page=18)・[hg19 インデックス6本の SHA-256](ucsc-hg19-bowtie1.sha256)
+
+各技術反復の先頭10,000ペアを元の順で抜粋した。全ペアで両端のランとスポット ID が一致し、全40,000リードで配列は101塩基、品質値は101文字だった。固定旧版と CPython 3.12.3 用 wheel 0.1.0 の Stage 1 を各2回実行し、集計4項目と FASTQ 4本がいずれもバイト単位で一致した。入力からも独立にラン別分類とトリミング位置を求め、全出力のヘッダー、配列、区切り行、品質値、順序を照合した。
+
+| ラン | 入力ペア | same（長さ判定前） | chim（長さ判定前） | ambi | same 出力 | chim 出力 |
+|---|---:|---:|---:|---:|---:|---:|
+| SRR1514665 | 10,000 | 8,427 | 199 | 1,374 | 7,678 | 87 |
+| SRR1514666 | 10,000 | 8,479 | 223 | 1,298 | 7,708 | 115 |
+| 合計 | 20,000 | 16,906 | 422 | 2,672 | 15,386 | 202 |
+
+抜粋入力、出力各1組、ログ、配布元のメタデータは `data/local/ENCSR000FDB/rep1-stage1/` に保存した。下記は空の作業ディレクトリでの再生成手順。`PROJECT` と `MANGO_DRIVER` は絶対パスとし、固定旧版の R ライブラリと外部ツール、インストール済み wheel の CLI を上記と同じように設定する。[抜粋入力・出力・集計の SHA-256](k562-rad21-rep1-stage1.sha256)
+
+```bash
+set -eu
+export LC_ALL=C TZ=UTC
+src="$PROJECT/data/local/ENCSR000FDB/pooled-fastq"
+mkdir inputs legacy port
+first=$((4 * 115140018 + 1))
+last=$((first + 4 * 10000 - 1))
+for mate in 1 2; do
+  sed -n "1,40000p;${first},${last}p;${last}q" \
+    < <(gzip -dc "$src/Rad21_K562_${mate}.fastq.gz") > "inputs/rep1_${mate}.fastq"
+done
+s1=(--prefix rep1 --fastq1 inputs/rep1_1.fastq --fastq2 inputs/rep1_2.fastq
+    --linkerA GTTGGATAAG --linkerB GTTGGAATGT --singlelinker FALSE
+    --keepempty FALSE --minlength 15 --maxlength 25)
+Rscript --vanilla "$MANGO_DRIVER" --stages 1 --threads 1 --outdir legacy "${s1[@]}"
+mango-chiapet stage1 --outdir port "${s1[@]}"
+for impl in legacy port; do
+  awk '/^Results:$/{found=1; next} found' "$impl/rep1.stats.txt" > "$impl/counts.txt"
+  sed "s|  outputs/|  $impl/|" "$PROJECT/reference/k562-rad21-rep1-stage1.sha256" | sha256sum -c -
+done
+```
