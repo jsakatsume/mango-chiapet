@@ -84,7 +84,7 @@ class Stage5Tests(unittest.TestCase):
 
         self.stage5()
         self.assertEqual({r[0] for r in rows(self.candidates)[1:]}, {"chr1"})
-        self.stage5("--chrominclude", "chr_alt,chr1")
+        self.stage5("--chrominclude", "chr_alt, chr1,chr_alt,")
         candidates = rows(self.candidates)[1:]
         self.assertEqual([r[0] for r in candidates], ["chr_alt"] * 6 + ["chr1"] * 47)
         # Columns are start1, start2, tagAlign depth1/depth2, PETs, peak midpoint distance.
@@ -93,13 +93,46 @@ class Stage5Tests(unittest.TestCase):
             ("0", "3160", "4", "0", "4", "3139.5"), ("65", "3010", "1", "2", "4", "2958"),
             ("65", "3075", "1", "2", "8", "3009.5"), ("65", "3160", "1", "0", "4", "3082.5"),
         ])
-        self.stage5("--chrominclude", "chr_alt,chr1", "--chromexclude", "chr1", "--maxinteractingdist", "3015")
+        result = self.stage5("--chrominclude", "chr_alt,chr1", "--chromexclude", " chr1, chrM,",
+                             "--maxinteractingdist", "3015")
+        self.assertIn("chrM", result.stderr)
         self.assertEqual([r[10] for r in rows(self.candidates)[1:]], ["2958", "3009.5"])
         self.stage5("--chrominclude", "chr_alt", "--extendreads", "0")
         self.assertEqual([r[7:11] for r in rows(self.candidates)[1:]],
                          [["4", "1", "2", "3015"], ["4", "1", "4", "3066.5"]])
-        self.stage5("--chromexclude", "absent")
-        self.assertEqual(len(rows(self.candidates)), 1)
+
+    def assert_reference_interactions(self, *options):
+        result = self.stage5("--numofbins", "8", "--reportallpairs", *options, command="stage5", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("model fit 1: 118 PETs, 65 possible pairs", result.stdout)
+        self.assertIn("putative interactions : 47", result.stdout)
+        self.assertIn("significant interactions : 1", result.stdout)
+        for suffix in ("all", "fdr"):
+            name = f"model.interactions.{suffix}.mango"
+            expected = rows(FIXTURE / "expected" / name)[1:]
+            self.assertEqual([row[:7] for row in rows(self.work / name)],
+                             [[*row[:6], row[9]] for row in expected])
+        return result
+
+    def test_unmatched_chromosome_exclusion_warns_and_keeps_pairs(self):
+        result = self.assert_reference_interactions("--chromexclude", "chrM")
+        self.assertIn("warning", result.stderr.lower())
+        self.assertEqual(result.stderr.count("chrM"), 1)
+
+    def test_repeated_chromosome_is_counted_once(self):
+        self.assert_reference_interactions("--chrominclude", "chr1, chr1,")
+
+    def test_chromosome_without_eligible_background_pairs(self):
+        with (self.work / "genome.tsv").open("a") as out:
+            print("chr2\t100000", file=out)
+        self.assert_reference_interactions()
+
+        # Two peaks with depth, closer than the 1456.3 bp cutoff.
+        with (self.work / "model_peaks.slopPeak").open("a") as peaks, (self.work / "model.tagAlign").open("a") as tags:
+            for start in (1000, 1900):
+                print("chr2", start, start + 50, f"peak_{start}", sep="\t", file=peaks)
+                print("chr2", start, start + 20, f"tag_{start}", 0, "+", sep="\t", file=tags)
+        self.assert_reference_interactions()
 
     def test_cutoff_uses_signed_integer_midpoints_and_open_bounds(self):
         self.stage5()
@@ -132,6 +165,11 @@ class Stage5Tests(unittest.TestCase):
     def test_failed_preprocessing_preserves_previous_outputs(self):
         self.stage5()
         before = {p: p.read_bytes() for p in (self.depth, self.distance, self.candidates)}
+        result = self.stage5("--chrominclude", "chr1, chrMissing,", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--chrominclude", result.stderr)
+        self.assertIn("chrMissing", result.stderr)
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
         result = self.stage5("--distcutrangemin", "1100", "--distcutrangemax", "1200", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("no distance bin contains both", result.stderr)
@@ -218,6 +256,9 @@ class Stage5Tests(unittest.TestCase):
         predictions = rows(self.work / "model.model-predictions.tsv")
         self.assertEqual(predictions[-1][0], "pair_95")
         self.assertAlmostEqual(float(predictions[-1][-1]) / 0.00708258267292916, 1, delta=1e-8)
+        log = self.stage5("--numofbins", "8", "--chromexclude", "chr2", command="stage5-model").stdout.splitlines()
+        self.assertIn("model fit 1: 118 PETs, 65 possible pairs", log)
+        self.assertEqual({r[0] for r in rows(self.candidates)[1:]}, {"chr1"})
 
     def test_unavailable_model_preserves_complete_previous_fit(self):
         self.stage5("--numofbins", "8", command="stage5-model")
@@ -225,11 +266,6 @@ class Stage5Tests(unittest.TestCase):
         result = self.stage5("--maxinteractingdist", "2000", command="stage5-model", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("at least four candidate pairs", result.stderr)
-        with (self.work / "genome.tsv").open("a") as out:
-            print("chr2\t100000", file=out)
-        result = self.stage5("--numofbins", "8", command="stage5-model", check=False)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("no eligible background peak pairs on selected chromosome chr2", result.stderr)
         self.assertEqual({p: p.read_bytes() for p in before}, before)
         self.assertFalse(list(self.work.glob(".mango-stage5-*")))
 

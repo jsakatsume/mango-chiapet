@@ -10,7 +10,6 @@ from scipy.stats import binom
 
 from .diagnostics import plot_models
 from .stage4 import r_score
-from .stage5 import selected_chromosomes
 
 
 PREDICTION_HEADER = "P_IAB_distance\tP_combos_distance\tP_IAB_depth\tP_combos_depth\tp_binom"
@@ -117,8 +116,6 @@ def combo_histograms(depth_file, chromosomes, cutoff, maximum, borders):
         centers, depths = np.asarray(sorted(peaks[chrom])).reshape(-1, 2).T
         first = np.searchsorted(centers, centers + lower, side="right")
         stop = np.searchsorted(centers, centers + upper, side="left")
-        if not np.any(first < stop):
-            raise ValueError(f"no eligible background peak pairs on selected chromosome {chrom}")
         for i, (lo, hi) in enumerate(zip(first, stop)):
             if lo >= hi:
                 continue
@@ -145,7 +142,7 @@ def write_table(path, header, columns):
             print(*(r_score(str(value)) for value in row), sep="\t", file=out)
 
 
-def fit_models(args, directory, cutoff, number):
+def fit_models(args, directory, cutoff, number, chromosomes):
     num_bins = min(args.numofbins, number)
     if num_bins < 4:
         raise InsufficientPairs("need at least four candidate pairs and four bins to fit the Stage 5 model")
@@ -156,7 +153,7 @@ def fit_models(args, directory, cutoff, number):
     axes = (distance, depth)
     partitions = [bin_indices(values, num_bins) for values in axes]
     borders, assignments = zip(*partitions)
-    combo_counts, combo_sums = combo_histograms(directory / "peaks.depth", selected_chromosomes(args),
+    combo_counts, combo_sums = combo_histograms(directory / "peaks.depth", chromosomes,
                                                cutoff, args.maxinteractingdist, borders)
     total_combos = int(combo_counts[0].sum())
     fit_pets = pets

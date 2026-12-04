@@ -6,6 +6,7 @@ from operator import itemgetter
 import os
 from pathlib import Path
 import subprocess
+import sys
 from typing import NamedTuple
 
 from .stage4 import r_score
@@ -46,17 +47,27 @@ def peak_depths(args, tags, peaks, output):
     return {(chrom, name): depth for (chrom, _, _, name), depth in counts.items()}
 
 
+def chromosome_names(value):
+    names = (part.strip() for part in value.split(","))
+    return list(dict.fromkeys(name for name in names if name))
+
+
 def selected_chromosomes(args):
     with args.bedtoolsgenome.open() as genome:
-        chromosomes = [line.split("\t", 1)[0] for line in genome if line.strip()]
-    chromosomes = [chrom for chrom in chromosomes if "_" not in chrom]
-    if args.chrominclude != "NULL":
-        chromosomes = args.chrominclude.split(",")
+        reference = dict.fromkeys(line.split("\t", 1)[0] for line in genome if line.strip())
+    if args.chrominclude == "NULL":
+        chromosomes = [chrom for chrom in reference if "_" not in chrom]
+    else:
+        chromosomes = chromosome_names(args.chrominclude)
+        unknown = set(chromosomes).difference(reference)
+        if unknown:
+            raise ValueError(f"--chrominclude: names missing from {args.bedtoolsgenome}: {', '.join(sorted(unknown))}")
     if args.chromexclude != "NULL":
-        excluded = set(args.chromexclude.split(","))
-        # In the legacy R expression x[-which(...)], no matches select zero rows.
-        if excluded.isdisjoint(chromosomes):
-            return []
+        excluded = set(chromosome_names(args.chromexclude))
+        unmatched = excluded.difference(chromosomes)
+        if unmatched:
+            print(f"Warning: --chromexclude: no match among selected chromosomes: {', '.join(sorted(unmatched))}",
+                  file=sys.stderr)
         chromosomes = [chrom for chrom in chromosomes if chrom not in excluded]
     return chromosomes
 
@@ -144,11 +155,10 @@ def count_pairs(args, peaks, reads, events, cutoff):
     return pairs
 
 
-def preprocess(args, bedpe, tags, peaks, directory: Path):
+def preprocess(args, bedpe, tags, peaks, directory: Path, chromosomes):
     if not 0 < args.distcutrangemin < args.distcutrangemax:
         raise ValueError("expected 0 < --distcutrangemin < --distcutrangemax")
     depths = peak_depths(args, tags, peaks, directory / "peaks.depth")
-    chromosomes = selected_chromosomes(args)
     reads, events = directory / "ends.bed", directory / "events.tsv"
     bins, same, different = collect_pet_ends(args, bedpe, set(chromosomes), reads, events)
     cutoff = distance_table(bins, same, different, args.biascut, directory / "distance.txt")

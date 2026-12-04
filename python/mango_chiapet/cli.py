@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from . import _core
 from .stage4 import build_tagalign, call_peaks, count_supplied_peaks, extend_peaks
-from .stage5 import preprocess
+from .stage5 import preprocess, selected_chromosomes
 from .stage6 import archive_intermediates
 
 
@@ -245,9 +245,10 @@ def stage5(args):
     tags = outdir / f"{args.prefix}.tagAlign"
     peaks = outdir / f"{args.prefix}_peaks.slopPeak"
     inputs = {path: path.stat() for path in (bedpe, tags, peaks, args.bedtoolsgenome)}
+    chromosomes = selected_chromosomes(args)
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage5-") as temporary:
         directory = Path(temporary)
-        cutoff, number = preprocess(args, bedpe, tags, peaks, directory)
+        cutoff, number = preprocess(args, bedpe, tags, peaks, directory, chromosomes)
         files = [(directory / "peaks.depth", outdir / f"{peaks.name}.depth"),
                  (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt"),
                  (directory / "distance.pdf", outdir / f"{args.prefix}.distance.pdf")]
@@ -257,14 +258,14 @@ def stage5(args):
         if args.command == "stage5-model":
             from .stage5_model import fit_models, write_predictions
 
-            predictions, _, _ = fit_models(args, directory, cutoff, number)
+            predictions, _, _ = fit_models(args, directory, cutoff, number, chromosomes)
             write_predictions(directory / "model-predictions.tsv", predictions)
             for path in [*sorted(directory.glob("*_model.*.text")), directory / "model-predictions.tsv"]:
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))
         elif args.command == "stage5":
             from .stage5_score import write_interactions
 
-            significant = write_interactions(args, directory, cutoff, number)
+            significant = write_interactions(args, directory, cutoff, number, chromosomes)
             for path in directory.glob("interactions.*.mango"):
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))
             counts = {"putative interactions": number, "significant interactions": significant}
@@ -352,8 +353,10 @@ def main() -> None:
         command.add_argument("--distcutrangemax", type=float, default=100000, help="upper PET distance for cutoff estimation")
         command.add_argument("--biascut", type=float, default=0.05, help="self-ligation bias threshold")
         command.add_argument("--maxinteractingdist", type=float, default=1000000, help="exclusive upper peak-pair distance")
-        command.add_argument("--chrominclude", default="NULL", help="comma-separated chromosomes to include in pair grouping")
-        command.add_argument("--chromexclude", default="NULL", help="comma-separated chromosomes to exclude from pair grouping")
+        command.add_argument("--chrominclude", default="NULL",
+                             help="comma-separated reference chromosomes for candidate and background pairs, in order")
+        command.add_argument("--chromexclude", default="NULL",
+                             help="comma-separated chromosomes to remove from the selection (warn on unmatched names)")
     sixth = commands.add_parser("stage6", help="gzip and verify intermediate files, then remove the originals")
     for command in (first, second, third, fourth, fifth, model, score, sixth):
         command.add_argument("--outdir", type=Path, default=Path("."), help="output directory")
