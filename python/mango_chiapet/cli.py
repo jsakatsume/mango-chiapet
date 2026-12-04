@@ -319,7 +319,8 @@ def main() -> None:
     second.add_argument("--shortreads", type=boolean, nargs="?", const=True, default=True,
                         help="use exact alignments for short reads (default TRUE)")
     second.add_argument("--threads", type=int, default=1, help="threads for Bowtie and GNU sort")
-    third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates")
+    third = commands.add_parser("stage3", help="pair SAM records, write BEDPE and remove PCR duplicates",
+                                description="Pair records by normalised read name. Names must be unique within each SAM.")
     third.add_argument("--npets4dist", type=int, default=1_000_000,
                        help="first N deduplicated PETs for the distance plot (-1 for all)")
     fourth = commands.add_parser("stage4", help="call, extend and merge peaks")
@@ -348,6 +349,7 @@ def main() -> None:
     fourth.add_argument("--peakinput", type=optional_path, help="use supplied BED peaks with at least four columns")
     fourth.add_argument("--blacklist", type=optional_path, help="exclude merged intervals overlapping this BED")
     for command in (fifth, model, score):
+        command.epilog = "Each BEDPE row is a separate PET, including rows with the same read name."
         command.add_argument("--extendreads", type=int, default=120, help="strand-aware read extension in bp")
         command.add_argument("--distcutrangemin", type=float, default=1000, help="lower PET distance for cutoff estimation")
         command.add_argument("--distcutrangemax", type=float, default=100000, help="upper PET distance for cutoff estimation")

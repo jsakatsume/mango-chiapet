@@ -66,7 +66,7 @@ class Stage5Tests(unittest.TestCase):
         midpoints = [(int(r[1]) + int(r[2])) / 2 for r in rows(self.depth)]
         self.assertEqual(sum(1456.3 < abs(a - b) < 1_000_000 for a, b in combinations(midpoints, 2)), 65)
 
-    def test_grouping_uses_original_strands_and_full_pet_names(self):
+    def test_pairing_uses_original_strands_and_only_hits_from_the_same_bedpe_row(self):
         with (self.work / "genome.tsv").open("a") as out:
             print("chr_alt\t50000", file=out)
         with (self.work / "model_peaks.slopPeak").open("a") as out:
@@ -86,12 +86,13 @@ class Stage5Tests(unittest.TestCase):
         self.assertEqual({r[0] for r in rows(self.candidates)[1:]}, {"chr1"})
         self.stage5("--chrominclude", "chr_alt, chr1,chr_alt,")
         candidates = rows(self.candidates)[1:]
-        self.assertEqual([r[0] for r in candidates], ["chr_alt"] * 6 + ["chr1"] * 47)
+        self.assertEqual([r[0] for r in candidates], ["chr_alt"] * 4 + ["chr1"] * 47)
+        # Row 1 hits A/B on the left and C/D on the right. Row 3 adds C-A.
+        # The trans and single-ended rows with that name add no pairs.
         # Columns are start1, start2, tagAlign depth1/depth2, PETs, peak midpoint distance.
-        self.assertEqual([(r[1], r[4], *r[7:11]) for r in candidates[:6]], [
-            ("0", "3010", "4", "2", "6", "3015"), ("0", "3075", "4", "2", "8", "3066.5"),
-            ("0", "3160", "4", "0", "4", "3139.5"), ("65", "3010", "1", "2", "4", "2958"),
-            ("65", "3075", "1", "2", "8", "3009.5"), ("65", "3160", "1", "0", "4", "3082.5"),
+        self.assertEqual([(r[1], r[4], *r[7:11]) for r in candidates[:4]], [
+            ("0", "3010", "4", "2", "2", "3015"), ("0", "3075", "4", "2", "1", "3066.5"),
+            ("65", "3010", "1", "2", "1", "2958"), ("65", "3075", "1", "2", "1", "3009.5"),
         ])
         result = self.stage5("--chrominclude", "chr_alt,chr1", "--chromexclude", " chr1, chrM,",
                              "--maxinteractingdist", "3015")
@@ -99,7 +100,7 @@ class Stage5Tests(unittest.TestCase):
         self.assertEqual([r[10] for r in rows(self.candidates)[1:]], ["2958", "3009.5"])
         self.stage5("--chrominclude", "chr_alt", "--extendreads", "0")
         self.assertEqual([r[7:11] for r in rows(self.candidates)[1:]],
-                         [["4", "1", "2", "3015"], ["4", "1", "4", "3066.5"]])
+                         [["4", "1", "1", "3015"]])
 
     def assert_reference_interactions(self, *options):
         result = self.stage5("--numofbins", "8", "--reportallpairs", *options, command="stage5", check=False)
@@ -121,6 +122,15 @@ class Stage5Tests(unittest.TestCase):
 
     def test_repeated_chromosome_is_counted_once(self):
         self.assert_reference_interactions("--chrominclude", "chr1, chr1,")
+
+    def test_renaming_one_pet_to_an_existing_name_preserves_each_interaction(self):
+        bedpe = self.work / "model.rmdup.bedpe"
+        original = bedpe.read_bytes()
+        self.assertEqual(original.count(b"\tpet13\t"), 1)
+        self.assertEqual(original.count(b"\tpet2\t"), 1)
+        bedpe.write_bytes(original.replace(b"\tpet13\t", b"\tpet2\t"))
+        build_tagalign(bedpe, self.work / "model.tagAlign")
+        self.assert_reference_interactions()
 
     def test_chromosome_without_eligible_background_pairs(self):
         with (self.work / "genome.tsv").open("a") as out:

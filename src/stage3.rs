@@ -87,9 +87,24 @@ impl Bin {
 
 fn pair_sams(sam1: &Path, sam2: &Path, dir: &Path) -> io::Result<Vec<Bin>> {
     let mut chromosomes = HashSet::new();
+    let duplicate_name = |mate: &str, name: &[u8]| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "duplicate normalised read name in {mate}: {}",
+                String::from_utf8_lossy(name)
+            ),
+        )
+    };
+    // Some holds the pending R1 alignment. None records a name already seen in R2.
     let mut mates = HashMap::new();
     read_sam(sam1, &mut chromosomes, |name, alignment| {
-        mates.insert(Box::<[u8]>::from(name), alignment);
+        if mates
+            .insert(Box::<[u8]>::from(name), Some(alignment))
+            .is_some()
+        {
+            return Err(duplicate_name("R1", name));
+        }
         Ok(())
     })?;
 
@@ -98,17 +113,19 @@ fn pair_sams(sam1: &Path, sam2: &Path, dir: &Path) -> io::Result<Vec<Bin>> {
     let mut bin_ids = HashMap::new();
     let mut row = Vec::new();
     read_sam(sam2, &mut chromosomes, |name, right| {
-        let Some(left) = mates.get(name) else {
+        let Some(pending) = mates.get_mut(name) else {
+            mates.insert(Box::<[u8]>::from(name), None);
             return Ok(());
         };
+        let left = pending.take().ok_or_else(|| duplicate_name("R2", name))?;
         if left.chrom.as_ref() == "*" && right.chrom.as_ref() == "*" {
             return Ok(());
         }
         // Mapped ends come first. Ties in chromosome and start keep R1 first.
         let (a, b) = if left.sort_key() > right.sort_key() {
-            (&right, left)
+            (&right, &left)
         } else {
-            (left, &right)
+            (&left, &right)
         };
         row.clear();
         write!(

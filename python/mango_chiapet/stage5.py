@@ -72,7 +72,7 @@ def selected_chromosomes(args):
     return chromosomes
 
 
-def collect_pet_ends(args, bedpe, selected, reads, events):
+def collect_pet_ends(args, bedpe, selected, reads):
     low, high = args.distcutrangemin, args.distcutrangemax
     # The C++ distance filter receives integers; R uses the original bounds for binning.
     min_bp, max_bp = int(low), int(high)
@@ -80,25 +80,23 @@ def collect_pet_ends(args, bedpe, selected, reads, events):
     step = (last - first) / 49
     bins = [first + i * step for i in range(49)] + [last]
     same, different = [0] * 50, [0] * 50
-    with bedpe.open() as source, reads.open("w") as ends, events.open("w") as markers:
+    with bedpe.open() as source, reads.open("w") as ends:
         for number, line in enumerate(source, 1):
             fields = line.rstrip("\r\n").split("\t")
             if len(fields) < 10:
                 raise ValueError(f"{bedpe}, line {number}: expected 10 BEDPE columns")
-            c1, s1, e1, c2, s2, e2, name, _, strand1, strand2 = fields[:10]
+            c1, s1, e1, c2, s2, e2, _, _, strand1, strand2 = fields[:10]
             if c1 == c2 and c1 != "*":
                 # Legacy makeDistanceFile truncates each midpoint before subtraction.
                 distance = (int(s2) + int(e2)) // 2 - (int(s1) + int(e1)) // 2
                 if min_bp < distance < max_bp:
                     counts = same if strand1 == strand2 else different
                     counts[bisect_right(bins, math.log10(distance)) - 1] += 1
-                if c1 in selected:
-                    print(c1, name, "PET", ".", sep="\t", file=markers)
             for mate, (chrom, start, end, strand) in enumerate(
                 ((c1, s1, e1, strand1), (c2, s2, e2, strand2)), 1
             ):
                 if chrom != "*" and chrom in selected:
-                    print(chrom, start, end, name, mate, strand, sep="\t", file=ends)
+                    print(chrom, start, end, number, mate, strand, sep="\t", file=ends)
     return bins, same, different
 
 
@@ -121,7 +119,7 @@ def distance_table(bins, same, different, biascut, output):
 
 def count_pairs(args, peaks, reads, events, cutoff):
     peak_info = {}
-    with events.open("a") as out:
+    with events.open("w") as out:
         for hit in peak_overlaps(args, reads, peaks):
             chrom, start, end, peak = hit[6:10]
             if (chrom, peak) not in peak_info:
@@ -129,29 +127,22 @@ def count_pairs(args, peaks, reads, events, cutoff):
             print(chrom, hit[3], hit[4], peak, sep="\t", file=out)
     reads.unlink()
 
-    # Group on disk by (chromosome, full PET name). Repeated names share all of
-    # their mate hits in findPairs, including hits from singly mapped or trans PETs.
+    # Group by chromosome and BEDPE row so only the two ends of one PET can pair.
     subprocess.run(["sort", "-T", events.parent, "-t", "\t", "-k1,1", "-k2,2", "-o", events, events],
                    env={**os.environ, "LC_ALL": "C"}, check=True)
     pairs = defaultdict(Counter)
     with events.open() as source:
         rows = (line.rstrip("\n").split("\t") for line in source)
         for (chrom, _), group in groupby(rows, key=itemgetter(0, 1)):
-            multiplicity = 0
             left, right = Counter(), Counter()
-            for _, _, kind, peak in group:
-                if kind == "PET":
-                    multiplicity += 1
-                else:
-                    hits = left if kind == "1" else right
-                    hits[peak_info[chrom, peak]] += 1
-            if not multiplicity:
-                continue
+            for _, _, mate, peak in group:
+                hits = left if mate == "1" else right
+                hits[peak_info[chrom, peak]] += 1
             for p1, n1 in left.items():
                 for p2, n2 in right.items():
                     a, b = (p2, p1) if p1.start > p2.start else (p1, p2)
                     if cutoff < a.distance_to(b) < args.maxinteractingdist:
-                        pairs[chrom][a, b] += multiplicity * n1 * n2
+                        pairs[chrom][a, b] += n1 * n2
     return pairs
 
 
@@ -160,7 +151,7 @@ def preprocess(args, bedpe, tags, peaks, directory: Path, chromosomes):
         raise ValueError("expected 0 < --distcutrangemin < --distcutrangemax")
     depths = peak_depths(args, tags, peaks, directory / "peaks.depth")
     reads, events = directory / "ends.bed", directory / "events.tsv"
-    bins, same, different = collect_pet_ends(args, bedpe, set(chromosomes), reads, events)
+    bins, same, different = collect_pet_ends(args, bedpe, set(chromosomes), reads)
     cutoff = distance_table(bins, same, different, args.biascut, directory / "distance.txt")
     pairs = count_pairs(args, peaks, reads, events, cutoff)
 

@@ -20,11 +20,10 @@ def write_sams(out, mates):
                 print(name, flag, chrom, pos, 0, cigar, "*", 0, 0, seq, "*", sep="\t", file=sam)
 
 
-# Deliberately different orders and counts. The last R1 with the same
-# normalised name wins, and a repeated R2 can reuse it.
+# Deliberately different orders and counts, with distinct names at duplicate coordinates.
 MATES = (
     [
-        ("read_1/1", 0, "chr7", 77, "A"),
+        ("copy_inter/1", 16, "chr2", 40, "AAAA"),
         ("read_2/1", 16, "chr1", 10_000_010, "GG"),
         ("read_1/9#IDX", 16, "chr2", 40, "AAAA"),
         ("low", 0, "chr1", 10_000_000, "A"),
@@ -40,7 +39,7 @@ MATES = (
         ("read_2/2", 0, "chr1", 10_000_001, "TTT"),
         ("singleton", 0, "chr10", 51, "TT"),
         ("copy", 16, "chr1", 10_000_021, "AAA"),
-        ("read_1/2#second", 16, "chr10", 50, "C"),
+        ("copy_inter/2", 16, "chr10", 50, "C"),
         ("sameStart", 0, "chr1", 1, "GGG"),
         ("noHits", 4, "*", 0, "TT"),
         ("rightOnly", 16, "chr5", 1, "A"),
@@ -54,7 +53,7 @@ RAW = [
     "chr1 10000000 10000003 chr1 10000009 10000011 read_2 . + -",
     "chr10 50 52 * -1 2 singleton . + +",
     "chr1 9999999 10000001 chr1 10000020 10000023 copy . - -",
-    "chr10 49 50 chr2 39 43 read_1 . - -",
+    "chr10 49 50 chr2 39 43 copy_inter . - -",
     "chr1 0 2 chr1 0 3 sameStart . - +",
 ]
 
@@ -107,6 +106,22 @@ class Stage3Tests(unittest.TestCase):
         self.assertEqual(len(raw), count + 1)
         self.assertIn(b"\tlast\t", raw[-1])
         self.assertEqual(kept, raw[:-1])
+
+    def test_duplicate_normalised_name_identifies_mate_and_preserves_outputs(self):
+        write_sams(self.out, MATES)
+        self.stage3()
+        outputs = [self.out / f"tiny.{suffix}" for suffix in ("bedpe", "rmdup.bedpe", "stats.txt", "PET.distances.pdf")]
+        previous = [path.read_bytes() for path in outputs]
+        for mate, name in ((1, "read_1"), (2, "read_1"), (2, "rightOnly")):
+            with self.subTest(mate=mate, name=name):
+                write_sams(self.out, MATES)
+                with (self.out / f"tiny_{mate}.same.sam").open("a") as sam:
+                    print(f"{name}/{mate}#extra", 0, "chr7", 77, 0, "1M", "*", 0, 0, "A", "*", sep="\t", file=sam)
+                result = self.stage3(check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"R{mate}", result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertEqual([path.read_bytes() for path in outputs], previous)
 
     def test_failure_preserves_all_stage3_outputs(self):
         write_sams(self.out, MATES)
