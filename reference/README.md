@@ -475,3 +475,66 @@ for out in legacy port; do
 done
 for gz in legacy/*.gz; do cmp "$gz" "port/${gz##*/}"; done
 ```
+
+## ENCSR404FPI 反復1の全量比較
+
+入力はリリース済みの `ENCFF423AMD.fastq.gz`（R1、23,633,943,657 bytes、MD5 `f310261685da7eddd968b56aa09e764c`）と `ENCFF586HSW.fastq.gz`（R2、25,107,974,645 bytes、MD5 `7d56b00e5e0ef41bba6f71a6ec5a90d6`）。圧縮ファイルそれぞれの MD5 を再計算して配布記録と照合した。hg38 インデックス6本の SHA-256 と、そこから生成した25染色体の長さも先頭5,000万ペアの検証時と一致した。[インデックスの SHA-256](ucsc-hg38-bowtie1.sha256)
+
+| 比較箇所 | 固定旧版と移植版の結果 |
+|---|---|
+| Stage 1 | 全332,014,807ペア。長さフィルタ前は same 386,682、chim 62,121,247、ambi 269,506,878。長さ条件を通った same は283,370ペア（全入力の0.0853%）、chim は47,967,513ペア。 |
+| Stage 2・3 | Bowtie が一意にマップしたリードは R1 が134,088本、R2 が129,531本。BEDPE は147,294行、重複96,510行を除くと50,784行。Stage 1・3 の集計9項目と Bowtie の両端の集計が一致した。 |
+| Stage 4 の入力 | MACS2 起動時に `-t` が指すファイルへのハードリンクを作り、終了後に照合した。両版・両条件の tagAlign はバイト単位で一致し、81,927行。MACS2 内部の重複フィルタ後は72,608タグ。 |
+| 断片長を自動推定 | モデル推定に使えるピーク対が両版とも0件。MACS2 が推定中に終了コード1を返し、両版の Stage 4 も終了コード1。 |
+| 断片長を147 bpに固定 | MACS2 は両版とも完走し、新規ピークは0件。旧版は空の narrowPeak を書き出し、ピーク統合時に停止。移植版は0件を検出した時点で停止し、両版の Stage 4 が終了コード1。 |
+
+Stage 1 の FASTQ 4本、Stage 2 の SAM 2本（R1 は265,906行、R2 は266,162行）、Stage 3 の BEDPE 2本は、それぞれ先頭から末尾までバイト単位で一致した。この全量比較では、新規ピークを入力とする Stage 5 は実行条件を満たさなかった。公開ピークを与えた先頭5,000万ペアでの採点結果は[別の比較記録](#encsr404fpi-反復1の-stage-5-背景モデル)に示す。
+
+共用サーバーの `data/local/ENCSR404FPI/rep1-full/` に、照合済みの重複除去後 BEDPE と tagAlign を各1本、集計、行数・バイト数、両版の実行ログと計測記録を保存した。全ファイルを再生成して確認するためのチェックサムはリポジトリで管理する。[全量比較の SHA-256](encode-rep1-full.sha256)
+
+### 全量での資源使用量
+
+共用 NFS 上の空の作業先で、旧版、移植版の順に各1回実行した。旧版は固定コミット `f6be5b9` と R 4.6.2、移植版は `0004b74` のコードと照合した CPython 3.12.3 用 wheel 0.1.0 と `uv.lock` の依存を使用した。両版とも Bowtie 1.3.1、GNU sort 9.4、BEDTools 2.30.0、MACS2 2.2.6、Bowtie と sort は1スレッド。
+
+| 測定項目 | 固定旧版 | 移植版 |
+|---|---:|---:|
+| Stage 1〜3 の経過時間（圧縮入力から BEDPE・距離図まで） | 10,646.32 秒 | 3,417.10 秒 |
+| Stage 1〜3 の最大 RSS | 1,187,420 KiB | 1,187,448 KiB |
+| Stage 4 自動推定の経過時間／最大 RSS | 4.69 秒／118,108 KiB | 2.05 秒／50,532 KiB |
+| Stage 4 固定長の経過時間／最大 RSS | 5.68 秒／124,452 KiB | 1.78 秒／50,520 KiB |
+| 出力・一時ファイルの論理サイズ合計の観測最大値 | 247.68 GiB | 18.72 GiB |
+| 同じ作業領域に対する割り当てブロック合計の観測最大値 | 253.46 GiB | 21.77 GiB |
+| 上記のうち、入力を展開した一時 FASTQ の論理サイズ | 229.11 GiB | 0 GiB |
+
+経過時間・最大 RSS は GNU time の `%e`・`%M`。Stage 1〜3 は旧版の1回の起動、新版の3コマンドを順次実行するシェルをそれぞれ計測した。作業領域には各版の中間・最終出力と専用 `TMPDIR` を含む。論理サイズは約1秒間隔で通常ファイルのサイズを合計し、割り当て量は `st_blocks × 512` をサンプリングした。既存の入力・インデックス・仮想環境・計測ログは集計の対象外とした。経過時間には共有ストレージの入出力とキャッシュ状態が影響する。
+
+### 全量での実行条件
+
+固定版の R ドライバーとインストール済み wheel の CLI を使う。空の作業ディレクトリを用意し、`PROJECT`、`MANGO_DRIVER`、`R_LIBS_USER` と外部ツールの PATH を上記と同様に設定する。旧版は展開した入力2本を `--outdir` 内に一時保存する。
+
+```bash
+set -eu
+export LC_ALL=C TZ=UTC OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+data="$PROJECT/data/local/ENCSR404FPI"
+mkdir legacy port
+s1=(--fastq1 "$data/fastq/ENCFF423AMD.fastq.gz" --fastq2 "$data/fastq/ENCFF586HSW.fastq.gz"
+    --linkerA CGCGATATCTTATCTGACT --linkerB AGTCAGATAAGATATCGCG
+    --singlelinker FALSE --keepempty FALSE --minlength 15 --maxlength 151)
+s2=(--bowtieref /work/Database/bowtie-indexes/UCSC-hg38 --shortreads TRUE --threads 1)
+Rscript --vanilla "$MANGO_DRIVER" --stages 1:3 --outdir legacy --prefix rep1 "${s1[@]}" "${s2[@]}"
+mango-chiapet stage1 --outdir port --prefix rep1 "${s1[@]}"
+mango-chiapet stage2 --outdir port --prefix rep1 "${s2[@]}"
+mango-chiapet stage3 --outdir port --prefix rep1
+```
+
+Stage 4 は各版・各条件に専用の出力先を用意し、それぞれの `rep1.rmdup.bedpe` をそのディレクトリから参照する。両版に `--prefix rep1 --bedtoolsgenome "$data/rep1-stage4/genome.tsv"` を指定し、自動推定と `--MACS_shiftsize 147` を各1回実行する。ピークが得られた条件は同じ出力先で Stage 5 に進み、`--reportallpairs TRUE --verboseoutput TRUE` で全候補と有意な対を出力する。
+
+再実行した Stage 1〜3 の各出力ディレクトリで、次の手順で全量の基準値と比較できる。旧版では自動推定時に残した `rep1.tagAlign` をこのディレクトリにコピーする。移植版で Stage 4 の失敗時に tagAlign を保持しなかった場合は、wheel の仮想環境で同じ関数を呼んで生成する。基準値には実行時に MACS2 に渡った tagAlign のチェックサムを使用した。[全量比較の SHA-256](encode-rep1-full.sha256)
+
+```bash
+awk '/^Results:$/{found=1; next} found' rep1.stats.txt | LC_ALL=C sort > counts123.txt
+if [ ! -f rep1.tagAlign ]; then
+  python -I -c 'from pathlib import Path; from mango_chiapet.stage4 import build_tagalign; build_tagalign(Path("rep1.rmdup.bedpe"), Path("rep1.tagAlign"))'
+fi
+sha256sum -c "$PROJECT/reference/encode-rep1-full.sha256"
+```
