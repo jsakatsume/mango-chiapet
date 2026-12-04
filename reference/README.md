@@ -584,3 +584,81 @@ for impl in legacy port; do
   sed "s|  outputs/|  $impl/|" "$PROJECT/reference/k562-rad21-rep1-stage1.sha256" | sha256sum -c -
 done
 ```
+
+## K562 RAD21 反復1の全量比較
+
+共有 FASTQ の R1・R2 から、同じ生物学的反復の `SRR1514665`（115,140,018ペア）と `SRR1514666`（138,473,050ペア）を元の順に取り出す。両端それぞれで、各レコードのランとスポット番号が期待する連番に一致すること、配列と品質値が101文字であることを確認する。最後の採用レコードは `@SRR1514666.138473050`、その直後の対象外レコードは `@SRR1514667.1`。共有入力は読み取り専用で開き、同じ抽出ファイル2本を旧版と移植版に渡す。
+
+Stage 1 は上記の2リンカーと15〜25 bpの長さ条件を用いる。Stage 2 は SHA-256 照合済みの hg19 インデックスと `--shortreads TRUE --threads 4` を使う。各ランの先頭1万ペアでこの設定を先に検証したところ、SAM は R1 が9,812行、R2 が9,019行、BEDPE は重複除去前5,771行・除去後5,769行で、いずれも旧版と移植版でバイト単位で一致した。
+
+全量の抽出結果は各端253,613,068レコード、72,658,900,904 bytes。旧版ドライバーは固定コミット `f6be5b9`、移植版は CPython 3.12.3 用 wheel 0.1.0（SHA-256 `c399e715b245c34900b90d5b1fc8b9ee5e29f6617077241903effd853bcfdd4b`）と `uv.lock` の依存を使用した。この仮想環境で回帰テスト45件がすべて成功した。Stage 4 は hg19 の25配列で MACS2 に断片長を自動推定させる（`--gsize hs --MACS_qvalue 0.05`）。Stage 5 の背景モデルは常染色体と chrX を対象とし、`--chromexclude chrM,chrY --reportallpairs TRUE --verboseoutput TRUE` で全候補と有意な対を出力する。
+
+| 段階 | 旧版と移植版の照合結果 |
+|---|---|
+| Stage 1 | 長さ判定前は same 194,737,154、chim 5,174,598、ambi 53,701,316ペア。両端とも15〜25 bpの条件を通った same は175,694,357ペア、chim は2,204,025ペア。分類件数と出力 FASTQ 4本が一致した。 |
+| Stage 2 | 一意にマップされたリードは R1 が97,679,085本、R2 が97,463,205本。Bowtie の集計と、未マップ行を含むソート済み SAM 2本（103,383,246行・102,932,387行）が一致した。 |
+| Stage 3 | BEDPE は重複除去前61,316,670行、重複51,892,390行、除去後9,424,280行。BEDPE 2本と PET 集計5項目が一致した。 |
+| Stage 4 | tagAlign の16,518,739行が一致した。MACS2 は47,306組のピーク対から断片長を138 bpと推定した。新規ピーク34,957件と、両側500 bpの拡張後に統合した32,564区間は行順・座標を含めてバイト単位で一致した。 |
+| Stage 5 背景モデル | 自己ライゲーション閾値は16,768 bp。ピーク深度32,564行、距離分布50ビン、2回のモデル表8本がバイト単位で一致した。距離条件を満たす背景は602,036対。モデルに使った PET は初回43,639、2回目39,058。 |
+| Stage 5 相互作用 | 全25,486候補対の座標・順序・両ピークの深度・PET 数・距離が一致した。BH 補正後の `Q < 0.05` かつ `PETs >= 2` の1,554対は、両版で同じ組合せが同じ順に出力された。 |
+
+全候補の P・Q にゼロと欠損はなかった。参照値が `1e-12` 以上での最大相対誤差は P が `4.06e-12`、Q が `4.93e-12`。それ未満での常用対数の差は P・Q とも最大 `3.37e-12` 以下で、いずれも許容差 `1e-8` 内だった。各版で全候補表に有意条件を再適用し、有意対表の全行を再現した。両版とも Stage 1〜5 が正常終了し、Stage 3・5 の診断用 PDF 3本を各1ページで生成した。[数値比較基準](#stage-5-の比較基準)
+
+共用サーバーの `data/local/ENCSR000FDB/rep1-full/` に、両版の全候補表・有意対表・診断 PDF を `legacy/` と `port/` に分けて保存した。`evidence/common/` に重複除去後 BEDPE・tagAlign の圧縮版、ピーク・深度・距離の各表、`evidence/models/` に照合済みのモデル表8本、`logs/` に段階別のログと集計がある。モデル表の移植版は Stage 5 実行中の一時出力をハードリンクで保存して比較した。リポジトリには抽出した入力、共通出力、両版それぞれの採点表の [SHA-256](k562-rad21-rep1-full.sha256) を記録した。
+
+### 全量入力の再生成
+
+空の作業ディレクトリで、Bash と GNU coreutils を使って同じ入力を再生成できる。抜粋後にチェックサムを検査し、元の共有 FASTQ はそのまま保持する。
+
+```bash
+set -eu
+export LC_ALL=C
+src="$PROJECT/data/local/ENCSR000FDB/pooled-fastq"
+manifest="$PROJECT/reference/k562-rad21-rep1-full.sha256"
+mkdir inputs
+for mate in 1 2; do
+  file="inputs/rep1_${mate}.fastq"
+  awk -v n1=115140018 -v total=253613068 '
+    NR % 4 == 1 {
+      pair = int((NR - 1) / 4) + 1
+      if (pair == total + 1) { done = ($1 == "@SRR1514667.1"); exit }
+      run = pair <= n1 ? "SRR1514665" : "SRR1514666"
+      spot = pair <= n1 ? pair : pair - n1
+      if ($1 != sprintf("@%s.%d", run, spot)) exit 1
+    }
+    NR % 4 == 3 && substr($0, 1, 1) != "+" { exit 1 }
+    (NR % 4 == 2 || NR % 4 == 0) && length($0) != 101 { exit 1 }
+    { print }
+    END { if (!done) exit 1 }
+  ' < <(gzip -dc "$src/Rad21_K562_${mate}.fastq.gz") > "$file.partial"
+  mv "$file.partial" "$file"
+done
+awk '$2 ~ /^inputs\//' "$manifest" | sha256sum -c -
+```
+
+同じ作業ディレクトリで、固定旧版のドライバー・R ライブラリと、インストール済み wheel の CLI を使う。Bowtie 1.3.1、GNU sort 9.4、BEDTools 2.30.0、MACS2 2.2.6 を両版から参照できるようにする。
+
+```bash
+export LC_ALL=C TZ=UTC OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+index=/work/Database/bowtie-indexes/UCSC-hg19
+bowtie-inspect -s "$index" | awk -F '\t' '$1 ~ /^Sequence-[0-9]+$/ {print $2 "\t" $3}' > hg19.genome.tsv
+mkdir legacy port
+for stage in 1 2 3 4 5; do
+  case "$stage" in
+    1) args=(--fastq1 "$PWD/inputs/rep1_1.fastq" --fastq2 "$PWD/inputs/rep1_2.fastq"
+             --linkerA GTTGGATAAG --linkerB GTTGGAATGT --singlelinker FALSE
+             --keepempty FALSE --minlength 15 --maxlength 25) ;;
+    2) args=(--bowtieref "$index" --shortreads TRUE --threads 4) ;;
+    3) args=() ;;
+    4) args=(--bedtoolsgenome "$PWD/hg19.genome.tsv" --gsize hs --MACS_qvalue 0.05) ;;
+    5) args=(--bedtoolsgenome "$PWD/hg19.genome.tsv" --chromexclude chrM,chrY
+             --reportallpairs TRUE --verboseoutput TRUE) ;;
+  esac
+  Rscript --vanilla "$MANGO_DRIVER" --stages "$stage" --outdir "$PWD/legacy" --prefix rep1 "${args[@]}"
+  mango-chiapet "stage$stage" --outdir "$PWD/port" --prefix rep1 "${args[@]}"
+done
+for impl in legacy port; do
+  sed -n "s|  outputs/|  $impl/|p" "$manifest" | sha256sum -c -
+done
+awk '$2 ~ /^(legacy|port)\//' "$manifest" | sha256sum -c -
+```
