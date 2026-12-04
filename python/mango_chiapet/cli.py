@@ -80,7 +80,6 @@ def publish(files, outdir, inputs, log, *, stats=None, remove=()):
         if stats is not None:
             source_stats, dest_stats, counts = stats
             files = [*files, (source_stats, dest_stats)]
-        # A successful rerun may no longer have enough data for a diagnostic.
         files = [*files, *((None, path) for path in remove if os.path.lexists(path))]
         for source, dest in files:
             if dest.resolve() in input_paths:
@@ -296,6 +295,7 @@ def stage5(args, paths):
                  (directory / "distance.txt", outdir / f"{args.prefix}.distance.txt"),
                  (directory / "distance.pdf", outdir / f"{args.prefix}.distance.pdf")]
         stats = None
+        remove = []
         if args.command in ("stage5-preprocess", "stage5-model"):
             files.append((directory / "candidates.tsv", outdir / f"{args.prefix}.candidates.tsv"))
         if args.command == "stage5-model":
@@ -314,11 +314,12 @@ def stage5(args, paths):
             args.log.counts["significant interactions"] = significant
             for path in directory.glob("interactions.*.mango"):
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))
+            if not args.reportallpairs:
+                remove.append(outdir / f"{args.prefix}.interactions.all.mango")
             counts = {"putative interactions": number, "significant interactions": significant}
             stats = (directory / "stats.txt", outdir / f"{args.prefix}.stats.txt", counts)
         args.log.operation = "plot distance bias"
         plot_distance_bias(directory / "distance.txt", directory / "distance.pdf", cutoff, args.biascut)
-        remove = []
         if args.command != "stage5-preprocess":
             pdf = directory / "models.pdf"
             dest = outdir / f"{args.prefix}.{pdf.name}"
@@ -387,7 +388,8 @@ def main() -> None:
     score.add_argument("--FDR", type=float, default=0.05, help="exclusive Q-value cutoff")
     score.add_argument("--minPETS", type=float, default=2, help="minimum observed PET count")
     score.add_argument("--reportallpairs", type=boolean, nargs="?", const=True, default=False,
-                       help="also write the table of all scored pairs")
+                       help="write the table of all scored pairs (default FALSE). With FALSE, a successful "
+                            "rerun removes the previous all-pairs table for this prefix")
     score.add_argument("--verboseoutput", type=boolean, nargs="?", const=True, default=False,
                        help="write 18 columns with a header")
     for command in (model, score):

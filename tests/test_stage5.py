@@ -350,6 +350,25 @@ class Stage5Tests(unittest.TestCase):
         reference = rows(FIXTURE / "expected/model.interactions.all.mango")[1:]
         self.assertEqual([r[:6] for r in rows(sig)], [r[:6] for r in reference if float(r[-1]) < 1])
 
+    def test_rerun_without_all_pairs_removes_previous_table(self):
+        all_pairs = self.work / "model.interactions.all.mango"
+        significant = self.work / "model.interactions.fdr.mango"
+        stats = self.work / "model.stats.txt"
+        self.stage5("--numofbins", "8", "--reportallpairs", "TRUE", command="stage5")
+        self.assertEqual(len(rows(all_pairs)), 47)
+        self.assertEqual(len(rows(significant)), 1)
+
+        self.stage5("--numofbins", "8", "--reportallpairs", "FALSE", "--minPETS", "27", command="stage5")
+        self.assertFalse(all_pairs.exists())
+        self.assertEqual(significant.read_bytes(), b"")
+        self.assertEqual(stats.read_text(), "Results:\nputative interactions : 47\nsignificant interactions : 0\n")
+        self.assertEqual(records(self.log, "end")[-1]["removed"], [str(all_pairs)])
+
+        self.stage5("--numofbins", "8", command="stage5")
+        self.assertFalse(all_pairs.exists())
+        self.assertEqual(len(rows(significant)), 1)
+        self.assertEqual(records(self.log, "end")[-1]["removed"], [])
+
     def test_insufficient_data_writes_empty_results_and_counts(self):
         self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
         model_pdf = self.work / "model.models.pdf"
@@ -377,14 +396,24 @@ class Stage5Tests(unittest.TestCase):
         self.assertIn("four distinct candidate distances", result.stderr)
         self.assertIn("putative interactions : 4", result.stdout)
         self.assertEqual((self.work / "model.interactions.fdr.mango").read_bytes(), b"")
+        all_pairs = self.work / "model.interactions.all.mango"
+        self.assertFalse(all_pairs.exists())
+        self.assertEqual(records(self.log, "end")[-1]["removed"], [str(all_pairs)])
+        self.assertEqual((self.work / "model.stats.txt").read_text(),
+                         "Results:\nputative interactions : 4\nsignificant interactions : 0\n")
 
     def test_failed_fit_preserves_final_tables_and_stats(self):
         self.stage5("--numofbins", "8", "--reportallpairs", command="stage5")
         before = analysis_files(self.work.glob("model*"), self.log)
-        result = self.stage5("--maxinteractingdist", "3000", "--reportallpairs", command="stage5", check=False)
+        result = self.stage5("--maxinteractingdist", "3000", "--reportallpairs", "FALSE", command="stage5", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(before, analysis_files(self.work.glob("model*"), self.log))
-        self.assertEqual(records(self.log, "end")[-1]["status"], "failed")
+        previous, failed = records(self.log, "end")
+        self.assertEqual((previous["status"], failed["status"]), ("success", "failed"))
+        self.assertEqual(failed["operation"], "score interactions")
+        self.assertTrue(failed["error"])
+        self.assertIn(failed["error"], result.stderr)
+        self.assertEqual(failed["removed"], [])
         self.assertFalse(list(self.work.glob(".mango-stage5-*")))
 
     def test_correction_methods_match_r_with_ties_missing_and_unobserved_pairs(self):

@@ -154,6 +154,8 @@ uv run --locked mango-chiapet stage5 --outdir results/stage5 --prefix model \
 
 `.interactions.fdr.mango` には `Q < FDR` かつ `PETs >= minPETS` を満たす対が入ります（既定は `--FDR 0.05 --minPETS 2`）。通常はヘッダーなしの8列で、両ピークの BED 座標6列、PET 数、Q 値の順です。`--reportallpairs TRUE` で全観測対の `.interactions.all.mango` を追加し、`--verboseoutput TRUE` で各表を深度・距離・背景確率・P 値を含むヘッダー付き18列にします。
 
+同じ出力先・接頭辞で `stage5` を再実行し、`--reportallpairs FALSE` を指定するかオプションを省略すると、正常終了時に有意対表と集計を更新し、前回の全候補表を削除します。データ不足で有意対が0件になった場合も同様です。再実行が失敗した場合は、前回の全候補表・有意対表・集計を保持します。削除したファイルや失敗理由は `.mango.log` で確認できます。
+
 既定の `--corrMethod BH --MHT all` は距離条件を満たす全組合せを検定数とし、`--MHT found` は観測対数を使います。合成例の有意対は26 PETで、検定数65のとき Q は約 `3.76e-24`、検定数47では約 `2.72e-24` です。
 
 深度表と距離分布を保存し、`.stats.txt` に候補数と有意対数を記録します。候補数、候補間距離の種類数、使用ビン数のいずれかが4未満なら正常終了し、通常形式は0バイト、詳細形式はヘッダー1行の相互作用表になります。モデル表8本と各対の背景確率を個別に調べるには `stage5-model` を使います。
