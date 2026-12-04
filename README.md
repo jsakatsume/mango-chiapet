@@ -41,7 +41,7 @@ uv run --locked mango-chiapet stage1 \
   --outdir results --prefix tiny
 ```
 
-入力は4行形式の FASTQ または `.gz` です。複数の組は `--fastqdir DIR` で指定します。同じ接頭辞の `*_1.fastq.gz` と `*_2.fastq.gz`（または `*_R1.fastq.gz` と `*_R2.fastq.gz`）を組にし、接頭辞の順で処理します。連結 gzip も順に読み込みます。
+入力は4行形式の FASTQ または `.gz` です。どちらも LF・CRLF の改行を受け付け、出力 FASTQ の改行は LF に統一します。複数の組は `--fastqdir DIR` で指定します。同じ接頭辞の `*_1.fastq.gz` と `*_2.fastq.gz`（または `*_R1.fastq.gz` と `*_R2.fastq.gz`）を組にし、接頭辞の順で処理します。連結 gzip も順に読み込みます。
 
 旧版と同じ既定値でリンカー A/B を完全一致で検索し、両端がトリミング後に15〜25 bpのペアを出力します。`--linkerA`、`--linkerB`、`--minlength`、`--maxlength` で変更できます。`--singlelinker` は A のみを検索し、`--keepempty` は片端だけでリンカーが一意に見つかったペアを `same` に含めます。
 

@@ -349,7 +349,9 @@ def main() -> None:
         description="Mango ChIA-PET analysis",
     )
     commands = parser.add_subparsers(dest="command")
-    first = commands.add_parser("stage1", help="classify paired reads and trim linkers")
+    first = commands.add_parser("stage1", help="classify paired reads and trim linkers",
+                                description="Read plain or gzip FASTQ with LF or CRLF line endings. "
+                                            "Write trimmed FASTQ with LF line endings.")
     inputs = first.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--fastq1", type=Path, help="R1 FASTQ or FASTQ.gz")
     inputs.add_argument("--fastqdir", type=Path, help="directory of paired *_1/_2 or *_R1/_R2.fastq.gz")

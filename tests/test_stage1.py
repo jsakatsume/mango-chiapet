@@ -28,9 +28,15 @@ class Stage1Tests(unittest.TestCase):
             capture_output=True, text=True, check=check,
         )
 
-    def test_tiny_and_sorted_gzip_replicates(self):
+    def test_line_endings_and_sorted_gzip_replicates(self):
         r1, r2 = (TINY / f"tiny_{mate}.fastq" for mate in (1, 2))
         modes = [("--fastq1", r1, "--fastq2", r2)]
+        for suffix in (".fastq", ".fastq.gz"):
+            crlf = [self.work / f"crlf_{mate}{suffix}" for mate in (1, 2)]
+            for path, source in zip(crlf, (r1, r2)):
+                data = source.read_bytes().replace(b"\n", b"\r\n")
+                path.write_bytes(gzip.compress(data) if path.suffix == ".gz" else data)
+            modes.append(("--fastq1", crlf[0], "--fastq2", crlf[1]))
         for suffix in ("_", "_R"):
             lanes = self.work / suffix
             lanes.mkdir()
@@ -110,6 +116,18 @@ class Stage1Tests(unittest.TestCase):
                 self.assertIn(error, failure.stderr)
                 self.assertEqual(analysis_files(self.output.iterdir(), log), original)
                 self.assertEqual(records(log, "end")[-1]["status"], "failed")
+
+    def test_malformed_records_with_lf_and_crlf(self):
+        r1, r2 = self.work / "r1.fastq", self.work / "r2.fastq.gz"
+        for ending in (b"\n", b"\r\n"):
+            r1.write_bytes(ending.join([b"@read/1", b"AC", b"+", b"II", b""]))
+            for tail, error in (([b"I"], "Invalid"), ([], "Truncated")):
+                with self.subTest(ending=ending, error=error):
+                    data = ending.join([b"@read/2", b"AC", b"+", *tail, b""])
+                    r2.write_bytes(gzip.compress(data))
+                    failure = self.stage1("--fastq1", r1, "--fastq2", r2, check=False)
+                    self.assertEqual(failure.returncode, 1)
+                    self.assertIn(f"{error} FASTQ record in R2 at PET 1", failure.stderr)
 
     def test_unmatched_or_mixed_directory_inputs(self):
         args = ("--fastqdir", self.work)
