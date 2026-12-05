@@ -79,7 +79,7 @@ wheels = [
 
 [[package]]
 name = "mango-chiapet"
-version = "0.1.0"
+version = "0.0.3"
 source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
