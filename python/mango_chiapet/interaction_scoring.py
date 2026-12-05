@@ -62,19 +62,23 @@ def score_and_write_interactions(args, directory, cutoff, number, chromosomes):
             return 0
 
         q_values = adjust_pvalues(p_values, args.corrMethod, possible if args.MHT == "all" else number)
-        significant = 0
-        for line, *model, p, q in zip(candidates, *predictions, p_values, q_values, strict=True):
-            fields = line.rstrip("\n").split("\t")
-            keep = q < args.FDR and int(fields[9]) >= args.minPETS
-            if not keep and all_out is None:
-                continue
-            if args.verboseoutput:
-                row = [*fields[:-1], *(legacy_format.format_number(str(x)) for x in (*model, p, q))]
-            else:
-                row = [*fields[:6], fields[9], legacy_format.format_number(str(q))]
-            if all_out is not None:
-                print(*row, sep="\t", file=all_out)
-            if keep:
-                print(*row, sep="\t", file=sig_out)
-                significant += 1
+        return _write_scored_rows(args, candidates, predictions, p_values, q_values, sig_out=sig_out, all_out=all_out)
+
+
+def _write_scored_rows(args, candidates, predictions, p_values, q_values, *, sig_out, all_out):
+    significant = 0
+    for line, *model, p, q in zip(candidates, *predictions, p_values, q_values, strict=True):
+        fields = line.rstrip("\n").split("\t")
+        keep = q < args.FDR and int(fields[9]) >= args.minPETS
+        if not keep and all_out is None:
+            continue
+        if args.verboseoutput:
+            row = [*fields[:-1], *(legacy_format.format_number(str(x)) for x in (*model, p, q))]
+        else:
+            row = [*fields[:6], fields[9], legacy_format.format_number(str(q))]
+        if all_out is not None:
+            print(*row, sep="\t", file=all_out)
+        if keep:
+            print(*row, sep="\t", file=sig_out)
+            significant += 1
     return significant

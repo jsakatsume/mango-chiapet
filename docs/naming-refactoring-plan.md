@@ -67,8 +67,12 @@ CLI 本体と8サブコマンドのヘルプは変更前後でバイト単位で
 2. `score_and_write_interactions` はファイルとヘッダーを準備してから `fit_models` を呼ぶ。`stage5` は `InsufficientPairs` だけを空表での正常終了に変換し、`stage5-model` は同じ例外で失敗する。推定できた場合は `adjust_pvalues` に `MHT=all` なら可能対数、`found` なら観測対数を渡す。
 3. `_write_scored_rows` は候補行・予測値・P 値・Q 値を現在の `zip(..., strict=True)` で対応付ける。行を順次処理し、`Q < FDR` かつ `PETs >= minPETS` を満たす行を有意対表へ、指定時は全行を全対表へ書き、有意件数を返す。最終配置・不要な出力の削除・集計の確定は引き続き `cli.publish` が担当する。
 
-- [ ] `tests/fixtures/stage5` の8ビンで閾値 1,456.3 bp、候補47対、背景65対、当てはめに使う PET 数が初回118・2回目92、有意1対（26 PET）を再現した。モデル表8本はバイト一致、予測値と P・Q 値は既存の許容差で一致した。[比較基準](../reference/README.md#stage-5-の比較基準)
-- [ ] 通常8列・詳細18列、データ不足時の0バイト・ヘッダーのみの空表、補正の検定数、有意判定の境界、失敗時の既存出力保持、再実行時の古い全対表・モデル PDF の削除を既存テストで確認した。工程2〜4の Stage 5 単独実行には下記を使う。[Stage 5 テスト](../tests/test_stage5.py)
+- [x] `tests/fixtures/stage5` の8ビンで閾値 1,456.3 bp、候補47対、背景65対、当てはめに使う PET 数が初回118・2回目92、有意1対（26 PET）を再現した。旧版の期待値と照合し、モデル表8本はバイト単位で、予測値と P・Q 値は既存の許容差で一致した。[比較基準](../reference/README.md#stage-5-の比較基準)
+- [x] 通常8列・詳細18列、データ不足時の0バイト・ヘッダーのみの空表、補正の検定数、有意判定の境界、失敗時の既存出力保持、再実行時の古い全対表・モデル PDF の削除を既存テストで確認した。[Stage 5 テスト](../tests/test_stage5.py)
+
+変更前の `e2a832d` と変更後の wheel を同じ仮想環境で検証し、Stage 5 のテストは前後とも全21件成功した（失敗0件、スキップ0件）。8ビンで実行した `stage5-model` と `stage5 --verboseoutput --reportallpairs` は、両コマンドの標準出力と表・集計15ファイルが変更前後でバイト単位で一致した。
+
+工程2〜4の Stage 5 単独テストは次のコマンドで実行できる。
 
 ```sh
 uv run --locked python -I -m unittest discover -v -s tests -p 'test_stage5.py'

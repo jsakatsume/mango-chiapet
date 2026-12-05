@@ -143,6 +143,13 @@ def write_table(path, header, columns):
 
 
 def fit_models(args, directory, cutoff, number, chromosomes):
+    """Fit the distance and depth models twice, writing eight tables and models.pdf to the work directory.
+
+    Pairs with a first-pass P value below 1 / (number of possible pairs) keep
+    their bins and contribute zero PETs to the refit.
+    Both binomial tests use the original observed PET count for each pair.
+    Return the second fit's predictions, its binomial P values, and the number of possible pairs.
+    """
     num_bins = min(args.numofbins, number)
     if num_bins < 4:
         raise InsufficientPairs("need at least four candidate pairs and four bins to fit the Stage 5 model")
