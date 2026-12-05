@@ -25,7 +25,7 @@ uv run --locked python -I -m unittest discover -v -s tests
 
 2026-12-04、修正版の wheel で全48テストが成功（Stage 5 は19件）。上記3ケースで全47対の座標・順序・支持PET数が期待表と一致した。`chr2` に距離条件を満たさない2ピークを加えた場合も背景は65対だった。
 
-変更箇所は `selected_chromosomes`、`preprocess`、`combo_histograms` とその呼び出し元。[染色体選択と候補集計](../python/mango_chiapet/stage5.py)・[背景モデル](../python/mango_chiapet/stage5_model.py)・[Stage 5 テスト](../tests/test_stage5.py)
+変更箇所は `selected_chromosomes`、`prepare`、`combo_histograms` とその呼び出し元。[染色体選択と候補集計](../python/mango_chiapet/candidates.py)・[背景モデル](../python/mango_chiapet/background_model.py)・[Stage 5 テスト](../tests/test_stage5.py)
 
 ## 2. Stage 3・5 の PET 識別
 
@@ -37,7 +37,7 @@ Stage 3 は別々の SAM から R1・R2 を照合する段階で、Stage 5 は�
 
 2026-12-04、工程1のコミット `2b3b002` で同じ改名をすると、候補48対、支持 PET 数の合計124になる問題を再現した。修正後は、両端がそれぞれ A・B と C・D に重なる1行と、C と A に重なる同名の別行を含む例で、A–C が2件、A–D・B–C・B–D が各1件となり、手計算と一致した。修正版の wheel で、合成 FASTQ から最終表までの通し解析を含む全50テストが成功した。
 
-変更箇所は Stage 3 の `pair_sams` と Stage 5 の `collect_pet_ends`・`count_pairs`。通常のペアリングと座標による PCR 重複除去、名前の重複によるエラーを個別に検証した。[SAM の照合](../src/stage3.rs)・[BEDPE の集計](../python/mango_chiapet/stage5.py)・[Stage 3 テスト](../tests/test_stage3.py)・[Stage 5 テスト](../tests/test_stage5.py)
+変更箇所は Stage 3 の `pair_sams` と Stage 5 の `write_pet_ends_and_bin_distances`・`count_peak_pair_support`。通常のペアリングと座標による PCR 重複除去、名前の重複によるエラーを個別に検証した。[SAM の照合](../src/bedpe.rs)・[BEDPE の集計](../python/mango_chiapet/candidates.py)・[Stage 3 テスト](../tests/test_stage3.py)・[Stage 5 テスト](../tests/test_stage5.py)
 
 ## 3. Stage 2 の品質形式
 
@@ -71,7 +71,7 @@ Stage 3 は別々の SAM から R1・R2 を照合する段階で、Stage 5 は�
 
 - [x] **完了条件**　同じ6ペアを LF と CRLF で用意し、非圧縮・gzip の両方で出力 FASTQ 4本のバイト列と集計件数が期待値に一致した。配列長と品質長の不一致、品質行が欠けたレコードは、どちらの改行でも該当するリード側と PET 番号を示して終了した。
 
-修正前の `54f69d9` では CRLF の CR がヘッダー末尾に残り、最初のペアを ID 不一致として拒否した。修正後は ENCSR404FPI の実データ1万ペアでも LF・CRLF と非圧縮・gzip の4通りを照合し、出力 FASTQ 4本と集計の SHA-256 がすべて既存の基準値に一致した。修正版の wheel で、合成 FASTQ から Stage 5 の最終表までの通し解析を含む全55テストが成功した。[FASTQ リーダー](../src/stage1.rs)・[Stage 1 テスト](../tests/test_stage1.py)・[実データの基準値](../reference/encode-rep1-stage1.sha256)
+修正前の `54f69d9` では CRLF の CR がヘッダー末尾に残り、最初のペアを ID 不一致として拒否した。修正後は ENCSR404FPI の実データ1万ペアでも LF・CRLF と非圧縮・gzip の4通りを照合し、出力 FASTQ 4本と集計の SHA-256 がすべて既存の基準値に一致した。修正版の wheel で、合成 FASTQ から Stage 5 の最終表までの通し解析を含む全55テストが成功した。[FASTQ リーダー](../src/linkers.rs)・[Stage 1 テスト](../tests/test_stage1.py)・[実データの基準値](../reference/encode-rep1-stage1.sha256)
 
 ## 6. Stage 5 の再実行後に古い全候補表を残さない
 

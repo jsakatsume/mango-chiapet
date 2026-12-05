@@ -8,11 +8,10 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import _core
+from . import _core, candidates
+from .archive import SUFFIXES, archive_intermediates
+from .peaks import build_tagalign, call_peaks, count_supplied_peaks, extend_and_merge_peaks
 from .run_log import run_log
-from .stage4 import build_tagalign, call_peaks, count_supplied_peaks, extend_peaks
-from .stage5 import preprocess, selected_chromosomes
-from .stage6 import SUFFIXES, archive_intermediates
 
 
 def boolean(value: str) -> bool:
@@ -44,16 +43,16 @@ def input_pairs(args):
     return pairs
 
 
-def merge_pet_counts(source, dest, counts):
-    text = dest.read_text() if dest.exists() else "Results:\n"
+def merge_result_counts(staged_stats, published_stats, counts):
+    text = published_stats.read_text() if published_stats.exists() else "Results:\n"
     header, marker, body = text.partition("Results:\n")
     if not marker:
-        raise ValueError(f"missing Results section in {dest}")
+        raise ValueError(f"missing Results section in {published_stats}")
     previous, separator, footer = body.partition("\n\n")
     merged = dict(line.split(" : ", 1) for line in previous.splitlines())
     merged.update(counts)
     rows = "\n".join(f"{key} : {merged[key]}" for key in sorted(merged))
-    source.write_text(header + marker + rows + (separator + footer if separator else "\n"))
+    staged_stats.write_text(header + marker + rows + (separator + footer if separator else "\n"))
 
 
 @contextmanager
@@ -78,8 +77,8 @@ def publish(files, outdir, inputs, log, *, stats=None, remove=()):
         backups = {}
         replaced = []
         if stats is not None:
-            source_stats, dest_stats, counts = stats
-            files = [*files, (source_stats, dest_stats)]
+            staged_stats, published_stats, counts = stats
+            files = [*files, (staged_stats, published_stats)]
         files = [*files, *((None, path) for path in remove if os.path.lexists(path))]
         for source, dest in files:
             if dest.resolve() in input_paths:
@@ -91,7 +90,7 @@ def publish(files, outdir, inputs, log, *, stats=None, remove=()):
                 os.link(dest, backup)
                 backups[dest] = backup
         if stats is not None:
-            merge_pet_counts(source_stats, dest_stats, counts)
+            merge_result_counts(staged_stats, published_stats, counts)
         try:
             for source, dest in files:
                 if source is None:
@@ -148,7 +147,7 @@ def stage1(args, paths):
     args.log.operation = "classify paired FASTQ reads"
     with TemporaryDirectory(dir=args.outdir, prefix=".mango-stage1-") as temporary:
         directory = Path(temporary)
-        total, same, chim, ambi = _core.parse_fastq(
+        total, same, chim, ambi = _core.classify_and_trim_fastq(
             pairs, directory, args.linkerA, None if args.singlelinker else args.linkerB,
             (args.minlength, args.maxlength), args.keepempty,
         )
@@ -222,7 +221,7 @@ def stage3(args, sams):
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage3-") as temporary:
         directory = Path(temporary)
         args.log.operation = "pair SAM reads and remove duplicate PETs"
-        values = _core.build_bedpe(*sams, directory)
+        values = _core.build_and_deduplicate_bedpe(*sams, directory)
         keys = ("aligned PETs", "duplicate PETs", "interchromosomal PETs",
                 "intrachromosomal PETs", "nonduplicate PETs")
         counts = dict(zip(keys, values, strict=True))
@@ -264,7 +263,7 @@ def stage4(args, paths):
         if peak_count == 0:
             raise ValueError("MACS2 called no peaks" if args.peakinput is None else f"no peaks in {peaks}")
         slop = directory / "merged.slopPeak"
-        merged_count = extend_peaks(args, peaks, slop)
+        merged_count = extend_and_merge_peaks(args, peaks, slop)
         files.append((slop, outdir / f"{args.prefix}_peaks.slopPeak"))
         counts = {"mergedpeaks": merged_count, "peaks": peak_count}
         args.log.counts.update(counts)
@@ -285,10 +284,10 @@ def stage5(args, paths):
     bedpe, tags, peaks, _ = paths
     inputs = {path: path.stat() for path in paths}
     args.log.operation = "select chromosomes"
-    chromosomes = selected_chromosomes(args)
+    chromosomes = candidates.selected_chromosomes(args)
     with TemporaryDirectory(dir=outdir, prefix=".mango-stage5-") as temporary:
         directory = Path(temporary)
-        cutoff, number = preprocess(args, bedpe, tags, peaks, directory, chromosomes)
+        cutoff, number = candidates.prepare(args, bedpe, tags, peaks, directory, chromosomes)
         args.log.counts["putative interactions"] = number
         args.log.record("self_ligation_cutoff", bp=None if math.isnan(cutoff) else cutoff)
         files = [(directory / "peaks.depth", outdir / f"{peaks.name}.depth"),
@@ -299,7 +298,7 @@ def stage5(args, paths):
         if args.command in ("stage5-preprocess", "stage5-model"):
             files.append((directory / "candidates.tsv", outdir / f"{args.prefix}.candidates.tsv"))
         if args.command == "stage5-model":
-            from .stage5_model import fit_models, write_predictions
+            from .background_model import fit_models, write_predictions
 
             args.log.operation = "fit background models"
             predictions, _, _ = fit_models(args, directory, cutoff, number, chromosomes)
@@ -307,10 +306,10 @@ def stage5(args, paths):
             for path in [*sorted(directory.glob("*_model.*.text")), directory / "model-predictions.tsv"]:
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))
         elif args.command == "stage5":
-            from .stage5_score import write_interactions
+            from .interaction_scoring import score_and_write_interactions
 
             args.log.operation = "score interactions"
-            significant = write_interactions(args, directory, cutoff, number, chromosomes)
+            significant = score_and_write_interactions(args, directory, cutoff, number, chromosomes)
             args.log.counts["significant interactions"] = significant
             for path in directory.glob("interactions.*.mango"):
                 files.append((path, outdir / f"{args.prefix}.{path.name}"))

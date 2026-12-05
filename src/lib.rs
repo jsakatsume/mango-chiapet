@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 
-mod stage1;
-mod stage3;
+mod bedpe;
+mod linkers;
 
 fn normalise_qname(raw: &[u8]) -> &[u8] {
     let word = raw
@@ -21,8 +21,16 @@ fn normalise_qname(raw: &[u8]) -> &[u8] {
 /// Native components of the Mango ChIA-PET pipeline.
 #[pymodule]
 mod _core {
+    use pyo3::prelude::*;
+
     #[pymodule_export]
-    use super::stage1::parse_fastq;
+    use super::linkers::classify_and_trim_fastq;
     #[pymodule_export]
-    use super::stage3::build_bedpe;
+    use super::bedpe::build_and_deduplicate_bedpe;
+
+    #[pymodule_init]
+    fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        module.add("parse_fastq", module.getattr("classify_and_trim_fastq")?)?;
+        module.add("build_bedpe", module.getattr("build_and_deduplicate_bedpe")?)
+    }
 }

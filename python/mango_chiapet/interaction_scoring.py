@@ -6,7 +6,7 @@ import numpy as np
 from scipy.special import digamma
 
 from . import legacy_format
-from .stage5_model import InsufficientPairs, PREDICTION_HEADER, fit_models
+from .background_model import InsufficientPairs, PREDICTION_HEADER, fit_models
 
 
 def adjust_pvalues(p_values, method, n):
@@ -46,7 +46,7 @@ def adjust_pvalues(p_values, method, n):
     return result
 
 
-def write_interactions(args, directory, cutoff, number, chromosomes):
+def score_and_write_interactions(args, directory, cutoff, number, chromosomes):
     all_pairs = (directory / "interactions.all.mango").open("w") if args.reportallpairs else nullcontext()
     with all_pairs as all_out, (directory / "interactions.fdr.mango").open("w") as sig_out, \
             (directory / "candidates.tsv").open() as candidates:

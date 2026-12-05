@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from mango_chiapet.legacy_format import format_number
-from mango_chiapet.stage4 import build_tagalign
+from mango_chiapet.peaks import build_tagalign
 from run_history import analysis_files, records
 
 

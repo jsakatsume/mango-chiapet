@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from mango_chiapet.stage6 import archive_file
+from mango_chiapet.archive import archive_file
 from run_history import records
 
 
@@ -102,7 +102,7 @@ class Stage6Tests(unittest.TestCase):
                     if args[1] == "-t" and change_source:
                         source.write_bytes(b"later run")
 
-                with patch("mango_chiapet.stage6.subprocess.run", side_effect=during_compression):
+                with patch("mango_chiapet.archive.subprocess.run", side_effect=during_compression):
                     with self.assertRaises(ValueError if change_source else subprocess.CalledProcessError):
                         archive_file(source)
                 self.assertEqual(archive.read_bytes(), previous)

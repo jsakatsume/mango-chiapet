@@ -11,10 +11,10 @@ from unittest.mock import patch
 import numpy as np
 from matplotlib.figure import Figure
 
+from mango_chiapet.background_model import spline_predictions
 from mango_chiapet.cli import main
-from mango_chiapet.stage4 import build_tagalign
-from mango_chiapet.stage5_model import spline_predictions
-from mango_chiapet.stage5_score import adjust_pvalues
+from mango_chiapet.interaction_scoring import adjust_pvalues
+from mango_chiapet.peaks import build_tagalign
 
 from run_history import analysis_files, records
 

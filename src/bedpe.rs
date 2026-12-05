@@ -159,7 +159,7 @@ fn pair_sams(sam1: &Path, sam2: &Path, dir: &Path) -> io::Result<Vec<Bin>> {
 
 /// Join Stage 2 SAMs in an empty staging directory and return the five PET counts.
 #[pyfunction]
-pub fn build_bedpe(
+pub fn build_and_deduplicate_bedpe(
     py: Python<'_>,
     sam1: PathBuf,
     sam2: PathBuf,

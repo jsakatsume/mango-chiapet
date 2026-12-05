@@ -56,8 +56,10 @@ Stage 5 の fixture で `stage5-model` と `stage5 --verboseoutput --reportallpa
 - **Python**　対応表どおりにファイルと関数を移し、CLI の先頭と分岐内の import、採点から背景モデルへの import を更新する。モデル・採点・描画は現在と同じタイミングで読み込む。`selected_chromosomes` は一度だけ呼び、候補集計と背景モデルに同じ染色体順を渡す。tagAlign 用の鎖反転と、元の鎖を使う候補集計はそれぞれのモジュールに置く。この工程の `score_and_write_interactions` は改名までとする。
 - **テストと文書**　`test_stage4.py`・`test_stage5.py`・`test_stage6.py` の直接 import と、文字列で指定する `patch("mango_chiapet.stage6.subprocess.run", ...)` を更新する。`reference/README.md` の `build_tagalign` 実行例2か所は新パスに揃え、移植記録から現行ソースへのリンクも更新する。[Stage 6 テスト](../tests/test_stage6.py)・[参照手順](../reference/README.md)・[修正記録](post-review-implementation-plan.md)
 
-- [ ] Rust 拡張を再ビルドした環境で Stage 1〜4・6 の既存テストが通る。FASTQ・BEDPE の内容と順序、集計、Stage 6 の部分成功後の再実行を確認した。
-- [ ] `test_install.py` に新旧のネイティブ関数が同じオブジェクトであることと、旧パスの `build_tagalign` が新パスと同じ関数を指すことの確認を加えた。既存の CLI ヘルプ・拡張ロードの確認も通る。[インストールテスト](../tests/test_install.py)
+- [x] 変更前の `0d5167f` で既存57件が成功。改名後の Rust 拡張を含む wheel を同じ環境にインストールし、全59件が成功した（失敗0件、スキップ0件）。FASTQ・BEDPE の内容と順序、集計、Stage 6 の部分成功後の再実行を含む。
+- [x] `test_install.py` に互換性テストを2件追加した。ネイティブ関数2つの新旧名はそれぞれ同じオブジェクトを指し、旧パスの `build_tagalign` は `peaks.build_tagalign` と同じ関数を指す。[インストールテスト](../tests/test_install.py)
+
+CLI 本体と8サブコマンドのヘルプは変更前後でバイト単位で一致した。工程2と同じ Stage 5 の8ビンの入力で、`stage5-model` と `stage5 --verboseoutput --reportallpairs` の標準出力、表・集計15ファイルもそれぞれ一致した。
 
 ### 4. Stage 5 の採点と行出力を分ける
 

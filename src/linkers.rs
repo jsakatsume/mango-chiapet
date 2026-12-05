@@ -105,7 +105,7 @@ fn find_linker(sequence: &[u8], a: &Finder<'_>, b: Option<&Finder<'_>>) -> (Link
 /// Stream each input pair into a caller-owned staging directory and return pre-filter counts.
 #[pyfunction]
 #[pyo3(signature = (inputs, directory, linker_a, linker_b, length_bounds, keep_empty))]
-pub fn parse_fastq(
+pub fn classify_and_trim_fastq(
     py: Python<'_>,
     inputs: Vec<(PathBuf, PathBuf)>,
     directory: PathBuf,

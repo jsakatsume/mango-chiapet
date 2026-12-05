@@ -71,7 +71,7 @@ def selected_chromosomes(args):
     return chromosomes
 
 
-def collect_pet_ends(args, bedpe, selected, reads):
+def write_pet_ends_and_bin_distances(args, bedpe, selected, reads):
     low, high = args.distcutrangemin, args.distcutrangemax
     # The C++ distance filter receives integers; R uses the original bounds for binning.
     min_bp, max_bp = int(low), int(high)
@@ -99,12 +99,12 @@ def collect_pet_ends(args, bedpe, selected, reads):
     return bins, same, different
 
 
-def distance_table(bins, same, different, biascut, output):
+def estimate_self_ligation_cutoff(bins, same, different, biascut, table_path):
     # The legacy diagnostic requires at least one finite log2(S/D).
     if not any(s and d for s, d in zip(same, different)):
         raise ValueError("no distance bin contains both same- and different-strand PETs")
     cutoff = math.nan
-    with output.open("w") as out:
+    with table_path.open("w") as out:
         print("bins", "Scounts", "Dcounts", "S_over_D", "percentSelf", sep="\t", file=out)
         for edge, s, d in zip(bins, same, different, strict=True):
             bp = 10 ** edge
@@ -117,7 +117,7 @@ def distance_table(bins, same, different, biascut, output):
     return cutoff
 
 
-def count_pairs(args, peaks, reads, events, cutoff):
+def count_peak_pair_support(args, peaks, reads, events, cutoff):
     peak_info = {}
     with events.open("w") as out:
         for hit in peak_overlaps(args, reads, peaks):
@@ -147,16 +147,16 @@ def count_pairs(args, peaks, reads, events, cutoff):
     return pairs
 
 
-def preprocess(args, bedpe, tags, peaks, directory: Path, chromosomes):
+def prepare(args, bedpe, tags, peaks, directory: Path, chromosomes):
     args.log.operation = "preprocess candidate pairs"
     if not 0 < args.distcutrangemin < args.distcutrangemax:
         raise ValueError("expected 0 < --distcutrangemin < --distcutrangemax")
     depths = peak_depths(args, tags, peaks, directory / "peaks.depth")
     reads, events = directory / "ends.bed", directory / "events.tsv"
     args.log.operation = "estimate self-ligation cutoff from PET distances"
-    bins, same, different = collect_pet_ends(args, bedpe, set(chromosomes), reads)
-    cutoff = distance_table(bins, same, different, args.biascut, directory / "distance.txt")
-    pairs = count_pairs(args, peaks, reads, events, cutoff)
+    bins, same, different = write_pet_ends_and_bin_distances(args, bedpe, set(chromosomes), reads)
+    cutoff = estimate_self_ligation_cutoff(bins, same, different, args.biascut, directory / "distance.txt")
+    pairs = count_peak_pair_support(args, peaks, reads, events, cutoff)
 
     number = 0
     with (directory / "candidates.tsv").open("w") as out:

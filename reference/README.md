@@ -254,7 +254,7 @@ for run in old4 new4; do
 done
 grep -F 'MACS2 produced no peaks' old4-147.log
 grep -F 'MACS2 called no peaks' new4-147.log
-python -I -c 'from pathlib import Path; from mango_chiapet.stage4 import build_tagalign; build_tagalign(Path("port/rep1.rmdup.bedpe"), Path("port/rep1.tagAlign"))'
+python -I -c 'from pathlib import Path; from mango_chiapet.peaks import build_tagalign; build_tagalign(Path("port/rep1.rmdup.bedpe"), Path("port/rep1.tagAlign"))'
 cmp legacy/rep1.tagAlign port/rep1.tagAlign
 cmp legacy/rep1.tagAlign "$saved/50000000/rep1.tagAlign"
 gzip -dc "$data/fastq/../ENCODE_processed/peaks/ENCFF898PDK.bed.gz" > ENCFF898PDK.bed
@@ -534,7 +534,7 @@ Stage 4 は各版・各条件に専用の出力先を用意し、それぞれの
 ```bash
 awk '/^Results:$/{found=1; next} found' rep1.stats.txt | LC_ALL=C sort > counts123.txt
 if [ ! -f rep1.tagAlign ]; then
-  python -I -c 'from pathlib import Path; from mango_chiapet.stage4 import build_tagalign; build_tagalign(Path("rep1.rmdup.bedpe"), Path("rep1.tagAlign"))'
+  python -I -c 'from pathlib import Path; from mango_chiapet.peaks import build_tagalign; build_tagalign(Path("rep1.rmdup.bedpe"), Path("rep1.tagAlign"))'
 fi
 sha256sum -c "$PROJECT/reference/encode-rep1-full.sha256"
 ```
