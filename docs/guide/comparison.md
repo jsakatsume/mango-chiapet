@@ -14,7 +14,7 @@ GM12878 RAD21（SRR1514668）の同じ入力を各3回処理しました（Xeon 
 
 ## 検証を再現する
 
-旧版は `f6be5b9`、移植版は計測時点の `897ff58` を使います。入力と参照はリポジトリのルートに用意します。以下では `fastq-dump` の出力を使い、両版に同じ非圧縮 FASTQ を渡します。[K562 と hg19 の準備](index.md) · [旧版のソース](https://github.com/nakatolab/mango_multithreads_wang/tree/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2) · [移植版のソース](https://github.com/jsakatsume/mango-chiapet/tree/897ff585fc57a4cf64c5f40e5f4ecf2061953524)
+旧版は `f6be5b9`、移植版は計測時点の `897ff58` を使います。入力と参照はリポジトリのルートに用意します。以下では `fastq-dump` の出力を使い、両版に同じ非圧縮 FASTQ を渡します。[K562 と hg19 の準備](inputs.md) · [旧版のソース](https://github.com/nakatolab/mango_multithreads_wang/tree/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2) · [移植版のソース](https://github.com/jsakatsume/mango-chiapet/tree/897ff585fc57a4cf64c5f40e5f4ecf2061953524)
 
 ```bash
 # 比較に使った hg19 インデックス6本の照合

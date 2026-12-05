@@ -19,7 +19,9 @@ mango-chiapet --help
 
 ## Quick start
 
-原著で使われた K562 RAD21（GSM1436264／ENCSR000FDB）の生物学的反復1、約2.54億ペアを解析します。ガイドの手順でペア FASTQ と hg19 の参照を用意し、リポジトリのルートから次の5コマンドを順に実行します。[入力の準備](docs/guide/index.md) · [解析条件](docs/guide/settings.md) · [出力と再開](docs/guide/results.md) · [旧版との比較](docs/guide/comparison.md)
+原著で使われた K562 RAD21（GSM1436264／ENCSR000FDB）の生物学的反復1、約2.54億ペアをデフォルト設定で解析します。ペア FASTQ と hg19 の参照を用意し、リポジトリのルートから次の5コマンドを順に実行します。[入力の準備](docs/guide/inputs.md) · [各 Stage の使い方・引数](docs/guide/index.md)
+
+Stage 2 以降は出力先とファイル名の接頭辞から前段の結果を探すため、5コマンドで同じ `--outdir results --prefix sample` を使います。
 
 ```bash
 mango-chiapet stage1 --fastqdir inputs/k562 --outdir results --prefix sample
@@ -29,4 +31,4 @@ mango-chiapet stage4 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix 
 mango-chiapet stage5 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix sample
 ```
 
-有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。
+有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[出力の読み方](docs/guide/results.md) · [旧版 Mango との比較](docs/guide/comparison.md)

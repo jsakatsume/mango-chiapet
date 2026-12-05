@@ -2,7 +2,7 @@
 
 ## ピーク対と PET
 
-`results/sample.interactions.fdr.mango` はヘッダーなしのタブ区切り8列で、1行が有意なピーク対です。既定では支持 PET 数が2以上、BH 補正後の Q 値が 0.05 未満の対が入ります。
+Stage 5 の `results/sample.interactions.fdr.mango` は既定でヘッダーなしのタブ区切り8列です。1行が有意なピーク対で、支持 PET 数が2以上、BH 補正後の Q 値が 0.05 未満の対が入ります。[有意判定の引数](stage5.md#fdr)
 
 | 列 | 内容 |
 |---|---|
@@ -11,11 +11,17 @@
 | 7 | 両ピークを結ぶ PET 数 |
 | 8 | Q 値 |
 
-個々のリード対を見るには Stage 3 の `sample.rmdup.bedpe` を開きます。1行は PCR 重複を除いた1 PET です。ピークの位置は `sample_peaks.narrowPeak`、Stage 5 が使った拡張・統合後の区間は `sample_peaks.slopPeak` にあります。
+**個々の PET を見るには**、Stage 3 の `results/sample.rmdup.bedpe` を開きます。1行が PCR 重複を除いた1 PET です。1〜6列は両端の座標、7列目はリード名、8列目は `.`、9・10列目は各端の鎖です。[Stage 3 の出力](stage3.md)
+
+```bash
+head -n 5 results/sample.rmdup.bedpe
+```
+
+MACS2 で検出したピークは `sample_peaks.narrowPeak`、Stage 5 が使った拡張・統合後の区間は `sample_peaks.slopPeak` にあります。[Stage 4 の出力](stage4.md)
 
 全候補対を保存するには Stage 5 に `--reportallpairs TRUE` を追加します。`--verboseoutput TRUE` を併用すると、P 値・Q 値などを列名付きで読めます。
 
-自己ライゲーションの距離閾値や候補表を調べるには `stage5-preprocess`、背景モデルの当てはめと予測値を調べるには `stage5-model` に、Stage 5 と同じ入力を渡します。
+自己ライゲーションの距離閾値や候補表、背景モデルの当てはめと予測値は、補助コマンドに Stage 5 と同じ入力を渡すと確認できます。[stage5-preprocess の実行例](stage5.md#stage5-preprocess) · [stage5-model の実行例](stage5.md#stage5-model)
 
 ## 件数とログ
 
@@ -27,12 +33,12 @@
 
 | 再開する Stage | 必要なファイル |
 |---|---|
-| 2 | `sample_{1,2}.same.fastq`、Bowtie 1 インデックス |
-| 3 | `sample_{1,2}.same.sam` |
-| 4 | `sample.rmdup.bedpe`、染色体長 |
-| 5 | `sample.rmdup.bedpe`、`sample.tagAlign`、`sample_peaks.slopPeak`、染色体長 |
+| [Stage 2](stage2.md) | `sample_{1,2}.same.fastq`、Bowtie 1 インデックス |
+| [Stage 3](stage3.md) | `sample_{1,2}.same.sam` |
+| [Stage 4](stage4.md) | `sample.rmdup.bedpe`、染色体長。既存ピークを使う場合はピークファイルと染色体長。 |
+| [Stage 5](stage5.md) | `sample.rmdup.bedpe`、`sample.tagAlign`、`sample_peaks.slopPeak`、染色体長 |
 
-Stage 6 は任意です。`mango-chiapet stage6 --outdir results --prefix sample` で、中間 FASTQ・SAM、重複除去前の BEDPE、tagAlign を gzip 圧縮します。圧縮後は再開に必要なファイルを展開します。たとえば Stage 5 の再実行は次の2コマンドです。
+Stage 6 で中間ファイルを圧縮した場合は、再開に必要なファイルを展開します。たとえば Stage 5 の再実行は次の2コマンドです。[Stage 6 の圧縮対象一覧](stage6.md)
 
 ```bash
 gzip -dk results/sample.tagAlign.gz

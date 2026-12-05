@@ -3,8 +3,17 @@ site_name = "Mango ChIA-PET"
 docs_dir = "docs/guide"
 repo_url = "https://github.com/jsakatsume/mango-chiapet"
 nav = [
-  { "入力を準備する" = "index.md" },
-  { "解析条件を変える" = "settings.md" },
+  { "解析の流れ" = "index.md" },
+  { "入力を準備する" = "inputs.md" },
+  { "コマンドリファレンス" = [
+    { "Stage 1　リンカーの分類とトリミング" = "stage1.md" },
+    { "Stage 2　マッピング" = "stage2.md" },
+    { "Stage 3　PET の照合と重複除去" = "stage3.md" },
+    { "Stage 4　ピークの検出と統合" = "stage4.md" },
+    { "Stage 5　有意なピーク対の検出" = "stage5.md" },
+    { "Stage 6　中間ファイルの圧縮（任意）" = "stage6.md" },
+  ] },
+  { "目的別の設定例" = "settings.md" },
   { "出力を読む・解析を再開する" = "results.md" },
   { "旧版 Mango との比較" = "comparison.md" },
 ]
