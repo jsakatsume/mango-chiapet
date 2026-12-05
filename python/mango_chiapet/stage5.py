@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from typing import NamedTuple
 
-from .stage4 import r_score
+from . import legacy_format
 
 
 class Peak(NamedTuple):
@@ -112,7 +112,8 @@ def distance_table(bins, same, different, biascut, output):
             bias = (d - s) / (s + d) if s + d else math.nan
             if math.isnan(cutoff) and bias < biascut:
                 cutoff = float(format(bp, ".5g"))
-            print(r_score(str(bp)), s, d, r_score(str(ratio)), r_score(str(bias)), sep="\t", file=out)
+            print(legacy_format.format_number(str(bp)), s, d, legacy_format.format_number(str(ratio)),
+                  legacy_format.format_number(str(bias)), sep="\t", file=out)
     return cutoff
 
 

@@ -5,7 +5,7 @@ from contextlib import nullcontext
 import numpy as np
 from scipy.special import digamma
 
-from .stage4 import r_score
+from . import legacy_format
 from .stage5_model import InsufficientPairs, PREDICTION_HEADER, fit_models
 
 
@@ -69,9 +69,9 @@ def write_interactions(args, directory, cutoff, number, chromosomes):
             if not keep and all_out is None:
                 continue
             if args.verboseoutput:
-                row = [*fields[:-1], *(r_score(str(x)) for x in (*model, p, q))]
+                row = [*fields[:-1], *(legacy_format.format_number(str(x)) for x in (*model, p, q))]
             else:
-                row = [*fields[:6], fields[9], r_score(str(q))]
+                row = [*fields[:6], fields[9], legacy_format.format_number(str(q))]
             if all_out is not None:
                 print(*row, sep="\t", file=all_out)
             if keep:

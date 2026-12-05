@@ -1,6 +1,7 @@
 import gzip
-from decimal import Decimal
 from pathlib import Path
+
+from . import legacy_format
 
 
 def build_tagalign(bedpe: Path, tags: Path):
@@ -15,20 +16,6 @@ def build_tagalign(bedpe: Path, tags: Path):
                     output.write(b"\t".join((*fields[start:start + 3], fields[6], b"0", flipped)) + b"\n")
 
 
-def r_score(field: str) -> str:
-    # MACS2 prints these three scores to five decimal places. R's write.table
-    # drops trailing zeroes and uses scientific notation when it is shorter.
-    value = Decimal(format(float(field), ".15g")).normalize()
-    if value.is_zero():
-        return "0"
-    if not value.is_finite():
-        return {"NaN": "NA", "Infinity": "Inf", "-Infinity": "-Inf"}[str(value)]
-    fixed = format(value, "f")
-    mantissa, exponent = format(value, "e").split("e")
-    scientific = f"{mantissa}e{int(exponent):+03d}"
-    return scientific if len(scientific) < len(fixed) else fixed
-
-
 def call_peaks(args, tags: Path, peaks: Path) -> int:
     model = [] if args.MACS_shiftsize == "NULL" else ["--nomodel", "--extsize", args.MACS_shiftsize]
     macs2 = "macs2" if args.macs2path == "NULL" else args.macs2path
@@ -40,7 +27,7 @@ def call_peaks(args, tags: Path, peaks: Path) -> int:
         for count, line in enumerate(source, 1):
             fields = line.rstrip("\n").split("\t")
             fields[3] = f"peak_{count}"
-            fields[6:9] = [r_score(score) for score in fields[6:9]]
+            fields[6:9] = [legacy_format.format_number(score) for score in fields[6:9]]
             output.write("\t".join(fields) + "\n")
     return count
 

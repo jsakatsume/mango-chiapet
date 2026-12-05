@@ -8,8 +8,8 @@ from scipy.interpolate import BSpline
 from scipy.linalg import solveh_banded
 from scipy.stats import binom
 
+from . import legacy_format
 from .diagnostics import plot_models
-from .stage4 import r_score
 
 
 PREDICTION_HEADER = "P_IAB_distance\tP_combos_distance\tP_IAB_depth\tP_combos_depth\tp_binom"
@@ -139,7 +139,7 @@ def write_table(path, header, columns):
     with path.open("w") as out:
         print(header, file=out)
         for row in zip(*columns, strict=True):
-            print(*(r_score(str(value)) for value in row), sep="\t", file=out)
+            print(*(legacy_format.format_number(str(value)) for value in row), sep="\t", file=out)
 
 
 def fit_models(args, directory, cutoff, number, chromosomes):
@@ -190,4 +190,4 @@ def write_predictions(path, predictions):
     with path.open("w") as out:
         print("name", PREDICTION_HEADER, sep="\t", file=out)
         for i, values in enumerate(zip(*predictions, strict=True), 1):
-            print(f"pair_{i}", *(r_score(str(x)) for x in values), sep="\t", file=out)
+            print(f"pair_{i}", *(legacy_format.format_number(str(x)) for x in values), sep="\t", file=out)

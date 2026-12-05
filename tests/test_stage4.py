@@ -7,7 +7,8 @@ import sysconfig
 from tempfile import TemporaryDirectory
 import unittest
 
-from mango_chiapet.stage4 import build_tagalign, r_score
+from mango_chiapet.legacy_format import format_number
+from mango_chiapet.stage4 import build_tagalign
 from run_history import analysis_files, records
 
 
@@ -80,7 +81,8 @@ class Stage4Tests(unittest.TestCase):
 
     def test_narrowpeak_score_format_matches_r_write_table(self):
         fields = ("-0.00000", "0.00010", "0.00012", "100000.00000", "123.45000", "inf", "nan")
-        self.assertEqual([r_score(field) for field in fields], ["0", "1e-04", "0.00012", "1e+05", "123.45", "Inf", "NA"])
+        self.assertEqual([format_number(field) for field in fields],
+                         ["0", "1e-04", "0.00012", "1e+05", "123.45", "Inf", "NA"])
 
     def test_macs2_fits_fragment_length(self):
         self.out.mkdir()
