@@ -92,5 +92,5 @@ uv pip install --python "$wheel_check/venv/bin/python" --no-deps "$wheel_check"/
 "$wheel_check/venv/bin/python" -I -m unittest discover -v -s "$PWD/tests"
 ```
 
-- [ ] 工程1と同じ条件で新たな失敗がなく、追加した互換 import のテストが通った。通し解析で FASTQ から最終表までの出力・集計・ログを照合した。PDF は既存テストの生成条件と描画内容、統計値は既存の数値許容差で判定した。[通し解析テスト](../tests/test_end_to_end.py)・[診断図の検証](../tests/test_stage5.py)
-- [ ] 確認したコミット、wheel のファイル名、テストの成功・失敗・スキップ件数をこの工程に記録した。
+- [x] コミット `9886aa7d01ba` から `mango_chiapet-0.1.0-cp312-cp312-linux_x86_64.whl` をビルドし、新規の CPython 3.12.10 仮想環境にインストールした。依存関係はこの環境を `UV_PROJECT_ENVIRONMENT` に指定し、`uv sync --offline --locked --no-dev --no-install-project` でキャッシュから導入した。実行時依存12件のバージョンがすべて `uv.lock` と一致した。
+- [x] リポジトリの外から全59件を実行し、成功59件、失敗0件、スキップ0件。旧パスの `build_tagalign` と Rust 関数の旧名、ENCODE 基準データ、FASTQ から最終表までの出力・集計・ログを確認した。診断 PDF の生成条件と描画内容、統計値も既存テストの基準を満たした。[互換性テスト](../tests/test_install.py)・[通し解析テスト](../tests/test_end_to_end.py)・[診断図の検証](../tests/test_stage5.py)
