@@ -24,7 +24,7 @@
 | 英語（既定） | `https://jsakatsume.github.io/mango-chiapet/en/` | `zensical.toml` | `docs/guide/en/` | `site/en/` |
 | 日本語 | `https://jsakatsume.github.io/mango-chiapet/ja/` | `zensical.ja.toml` | `docs/guide/ja/` | `site/ja/` |
 
-言語切替は「English」が `/mango-chiapet/en/`、「日本語」が `/mango-chiapet/ja/` を指す。`/mango-chiapet/` には英語版へ転送するページ `docs/guide/index.html` を置き、公開時は2つのビルドの後に `site/` へコピーする。公開先は GitHub Pages を想定するが、デプロイの設定は今回は入れない。
+言語切替は「English」が `/mango-chiapet/en/`、「日本語」が `/mango-chiapet/ja/` を指す。`/mango-chiapet/` には英語版へ転送するページ `docs/guide/index.html` を置き、公開時は2つのビルドの後に `site/` へコピーする。公開は `.github/workflows/docs.yml` が行う。main へのプッシュでガイドか設定が変わったとき（または手動実行で）、両言語を `--strict` でビルドし、転送ページをコピーして GitHub Pages に載せる。初回だけ、リポジトリの設定で Pages の公開元を GitHub Actions にする。
 
 | 対象 | 方針 |
 |---|---|
