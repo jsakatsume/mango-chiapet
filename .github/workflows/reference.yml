@@ -1,6 +1,7 @@
 name: Check legacy Mango reference
 on:
   push:
+    branches: ['**']
     paths: ["reference/**", "tests/fixtures/**", ".github/workflows/reference.yml"]
   pull_request:
     paths: ["reference/**", "tests/fixtures/**", ".github/workflows/reference.yml"]

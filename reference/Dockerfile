@@ -10,7 +10,7 @@ RUN dpkg-deb -x /tmp/snapshot-ca.deb /tmp/snapshot-ca && mkdir -p /etc/ssl/certs
     cat /tmp/snapshot-ca/usr/share/ca-certificates/mozilla/*.crt > /etc/ssl/certs/ca-certificates.crt && \
     rm -rf /tmp/snapshot-ca /tmp/snapshot-ca.deb && \
     sed -i 's|^URIs:.*|URIs: https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/|' /etc/apt/sources.list.d/ubuntu.sources && \
-    apt-get -o Acquire::Check-Valid-Until=false update && \
+    apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 --error-on=any update && \
     apt-get install -y --no-install-recommends ca-certificates curl python3 \
         g++-9=9.5.0-6ubuntu2.1 bowtie=1.3.1-3 coreutils=9.4-3ubuntu6.3 gzip=1.12-1ubuntu3.2 && \
     cd /tmp && \
