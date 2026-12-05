@@ -1,6 +1,6 @@
 # Try it on K562
 
-This page analyzes biological replicate 1 of K562 RAD21 from the original paper (library ENCLB555ABA, about 254 million read pairs) with the default settings to confirm that everything works. The steps are the same as the README Quick start. Run everything below in Bash from the repository root. [GEO sample](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1436264) · [ENCODE experiment](https://www.encodeproject.org/experiments/ENCSR000FDB/)
+This page analyzes biological replicate 1 of K562 RAD21 from the original paper (library ENCLB555ABA, about 254 million read pairs) with the default settings to confirm that everything works. Run everything below in Bash from the repository root. [GEO sample](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1436264) · [ENCODE experiment](https://www.encodeproject.org/experiments/ENCSR000FDB/)
 
 ## K562 RAD21 paired FASTQ files
 

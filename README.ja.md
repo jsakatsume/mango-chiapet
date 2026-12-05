@@ -21,16 +21,21 @@ mango-chiapet --help
 
 ## Quick start
 
-原著で使われた K562 RAD21（GSM1436264／ENCSR000FDB）の生物学的反復1、約2.54億ペアをデフォルト設定で解析します。ペア FASTQ と hg19 の参照を用意し、リポジトリのルートから次の5コマンドを順に実行します。[入力の準備](docs/guide/ja/inputs.md) · [各 Stage の使い方・引数](docs/guide/ja/index.md)
-
-Stage 2 以降は出力先とファイル名の接頭辞から前段の結果を探すため、5コマンドで同じ `--outdir results --prefix sample` を使います。
+ペア FASTQ、Bowtie 1 のインデックス、染色体長ファイルを用意し、次の5コマンドを順に実行します。ファイル名は手元のものに置き換えてください。
 
 ```bash
-mango-chiapet stage1 --fastqdir inputs/k562 --outdir results --prefix sample
-mango-chiapet stage2 --bowtieref refs/hg19 --outdir results --prefix sample
+mango-chiapet stage1 --fastq1 R1.fastq.gz --fastq2 R2.fastq.gz --outdir results --prefix sample
+mango-chiapet stage2 --bowtieref refs/genome --outdir results --prefix sample
 mango-chiapet stage3 --outdir results --prefix sample
-mango-chiapet stage4 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix sample
-mango-chiapet stage5 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix sample
+mango-chiapet stage4 --bedtoolsgenome refs/genome.sizes --outdir results --prefix sample
+mango-chiapet stage5 --bedtoolsgenome refs/genome.sizes --outdir results --prefix sample
 ```
 
-有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[結果の確かめ方](docs/guide/ja/inputs.md#check) · [旧版 Mango との比較](docs/guide/ja/comparison.md)
+- `R1.fastq.gz`、`R2.fastq.gz`：ペア FASTQ（R1 と R2 は同じ順序・同じ件数）
+- `refs/genome`：Bowtie 1 インデックスの共通名（`.1.ebwt` などを除いた部分）
+- `refs/genome.sizes`：同じ参照の染色体長（染色体名と長さ（bp）のタブ区切り2列）
+- `--outdir`、`--prefix`：Stage 2 以降は前段の出力をこの2つから探すので、5コマンドでそろえる
+
+既定値は、2種類のハーフリンカーを使うライブラリとヒトのゲノムに合わせてあります。ブリッジリンカーのライブラリやヒト以外の生物種では、引数を追加します。[自分のデータで解析する](docs/guide/ja/own-data.md)
+
+有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[出力の列](docs/guide/ja/stage5.md#pairs) · [公開データ（K562）で試す](docs/guide/ja/inputs.md) · [旧版 Mango との比較](docs/guide/ja/comparison.md)

@@ -1,6 +1,6 @@
 # K562 で試す
 
-原著で使われた K562 RAD21 の生物学的反復1（ライブラリ ENCLB555ABA、約2.54億ペア）を既定の設定で解析し、動作を確かめます。README の Quick start と同じ手順です。以下はリポジトリのルートで Bash から実行します。[GEO の試料情報](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1436264) · [ENCODE の実験情報](https://www.encodeproject.org/experiments/ENCSR000FDB/)
+原著で使われた K562 RAD21 の生物学的反復1（ライブラリ ENCLB555ABA、約2.54億ペア）を既定の設定で解析し、動作を確かめます。以下はリポジトリのルートで Bash から実行します。[GEO の試料情報](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1436264) · [ENCODE の実験情報](https://www.encodeproject.org/experiments/ENCSR000FDB/)
 
 ## K562 RAD21 のペア FASTQ
 

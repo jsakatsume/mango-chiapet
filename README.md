@@ -21,16 +21,21 @@ mango-chiapet --help
 
 ## Quick start
 
-This example analyzes biological replicate 1 of K562 RAD21 (GSM1436264 / ENCSR000FDB) from the original paper, about 254 million read pairs, with the default settings. Prepare the paired FASTQ files and the hg19 reference, then run the following five commands in order from the repository root. [Preparing the inputs](docs/guide/en/inputs.md) · [Usage and arguments of each stage](docs/guide/en/index.md)
-
-Stage 2 and later stages find the previous stage's results from the output directory and file prefix, so use the same `--outdir results --prefix sample` in all five commands.
+Prepare paired FASTQ files, a Bowtie 1 index, and a chromosome sizes file, then run the following five commands in order. Replace the file names with your own.
 
 ```bash
-mango-chiapet stage1 --fastqdir inputs/k562 --outdir results --prefix sample
-mango-chiapet stage2 --bowtieref refs/hg19 --outdir results --prefix sample
+mango-chiapet stage1 --fastq1 R1.fastq.gz --fastq2 R2.fastq.gz --outdir results --prefix sample
+mango-chiapet stage2 --bowtieref refs/genome --outdir results --prefix sample
 mango-chiapet stage3 --outdir results --prefix sample
-mango-chiapet stage4 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix sample
-mango-chiapet stage5 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix sample
+mango-chiapet stage4 --bedtoolsgenome refs/genome.sizes --outdir results --prefix sample
+mango-chiapet stage5 --bedtoolsgenome refs/genome.sizes --outdir results --prefix sample
 ```
 
-Significant interactions are written to `results/sample.interactions.fdr.mango`. [Checking the results](docs/guide/en/inputs.md#check) · [Comparison with legacy Mango](docs/guide/en/comparison.md)
+- `R1.fastq.gz`, `R2.fastq.gz`: paired FASTQ files (R1 and R2 in the same order, with the same number of reads)
+- `refs/genome`: the Bowtie 1 index prefix (the part before `.1.ebwt` and so on)
+- `refs/genome.sizes`: chromosome sizes from the same reference (two tab-separated columns, chromosome name and length in bp)
+- `--outdir`, `--prefix`: Stage 2 and later stages find the previous stage's results from these two, so keep them the same in all five commands
+
+The defaults are set for libraries with two half-linkers and for the human genome. For bridge-linker libraries or other species, add a few arguments. [Analyze your own data](docs/guide/en/own-data.md)
+
+Significant interactions are written to `results/sample.interactions.fdr.mango`. [Output columns](docs/guide/en/stage5.md#pairs) · [Try it on public data (K562)](docs/guide/en/inputs.md) · [Comparison with legacy Mango](docs/guide/en/comparison.md)
