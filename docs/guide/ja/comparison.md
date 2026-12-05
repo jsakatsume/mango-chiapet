@@ -33,7 +33,7 @@ prefetch --max-size u SRR1514668
 fastq-dump --split-files -X 20000000 --outdir inputs/gm SRR1514668
 ```
 
-Docker（Buildx）と uv を用意し、次のコマンドで両版を実行できるシェルを開きます。不具合の再現には同梱の合成入力を使うので、ここから始められます。[環境を作るスクリプト](scripts/reference-shell.sh)
+Docker（Buildx）と uv を用意し、次のコマンドで両版を実行できるシェルを開きます。不具合の再現には同梱の合成入力を使うので、ここから始められます。[環境を作るスクリプト](https://github.com/jsakatsume/mango-chiapet/blob/main/docs/guide/scripts/reference-shell.sh)
 
 ```bash
 bash docs/guide/scripts/reference-shell.sh
@@ -49,6 +49,6 @@ bash "$scripts/run-comparison.sh" benchmark inputs/gm/SRR1514668_{1,2}.fastq ref
 python "$scripts/speed.py" gm-bench/speed.png --times gm-bench/times.tsv
 ```
 
-- **K562 の照合**はピーク対の座標と PET 数を完全一致、P・Q を相対誤差 `1e-8` 以下（旧版の値が正で `1e-12` 未満なら常用対数の差が `1e-8` 以下）で判定します。両版の全候補から `Q < 0.05` かつ `PETs >= 2` を再抽出し、有意対表とも照合します。[実行スクリプト](scripts/run-comparison.sh) · [照合スクリプト](scripts/compare-k562.py)
-- **不具合の再現**は小さな合成入力で実行できます。Stage 3 は両版の終了状態と保持した PET 数、Stage 5 は旧版のエラーと移植版の全47対の出力を検査します。[再現スクリプト](scripts/reproduce-errors.sh)
-- **速度計測**は旧→新、新→旧、旧→新の順に直列で実行し、各回・各 Stage の経過秒数を `times.tsv` に保存します。作図時に `--times` を指定すると再計測値から、省略すると掲載図に用いた記録済みの中央値から描画します。[作図スクリプト](scripts/speed.py)
+- **K562 の照合**はピーク対の座標と PET 数を完全一致、P・Q を相対誤差 `1e-8` 以下（旧版の値が正で `1e-12` 未満なら常用対数の差が `1e-8` 以下）で判定します。両版の全候補から `Q < 0.05` かつ `PETs >= 2` を再抽出し、有意対表とも照合します。[実行スクリプト](https://github.com/jsakatsume/mango-chiapet/blob/main/docs/guide/scripts/run-comparison.sh) · [照合スクリプト](https://github.com/jsakatsume/mango-chiapet/blob/main/docs/guide/scripts/compare-k562.py)
+- **不具合の再現**は小さな合成入力で実行できます。Stage 3 は両版の終了状態と保持した PET 数、Stage 5 は旧版のエラーと移植版の全47対の出力を検査します。[再現スクリプト](https://github.com/jsakatsume/mango-chiapet/blob/main/docs/guide/scripts/reproduce-errors.sh)
+- **速度計測**は旧→新、新→旧、旧→新の順に直列で実行し、各回・各 Stage の経過秒数を `times.tsv` に保存します。作図時に `--times` を指定すると再計測値から、省略すると掲載図に用いた記録済みの中央値から描画します。[作図スクリプト](https://github.com/jsakatsume/mango-chiapet/blob/main/docs/guide/scripts/speed.py)

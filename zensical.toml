@@ -1,22 +1,30 @@
 [project]
 site_name = "Mango ChIA-PET"
-docs_dir = "docs/guide"
+site_url = "https://jsakatsume.github.io/mango-chiapet/en/"
+docs_dir = "docs/guide/en"
+site_dir = "site/en"
 repo_url = "https://github.com/jsakatsume/mango-chiapet"
 nav = [
-  { "解析の流れ" = "index.md" },
-  { "インストール" = "install.md" },
-  { "K562 で試す" = "inputs.md" },
-  { "自分のデータで解析する" = "own-data.md" },
-  { "コマンドリファレンス" = [
-    { "Stage 1　リンカーの分類とトリミング" = "stage1.md" },
-    { "Stage 2　マッピング" = "stage2.md" },
-    { "Stage 3　PET の照合と重複除去" = "stage3.md" },
-    { "Stage 4　ピークの検出と統合" = "stage4.md" },
-    { "Stage 5　有意なピーク対の検出" = "stage5.md" },
-    { "Stage 6　中間ファイルの圧縮（任意）" = "stage6.md" },
+  { "Analysis workflow" = "index.md" },
+  { "Installation" = "install.md" },
+  { "Try it on K562" = "inputs.md" },
+  { "Analyze your own data" = "own-data.md" },
+  { "Command reference" = [
+    { "Stage 1: Linker classification and trimming" = "stage1.md" },
+    { "Stage 2: Mapping" = "stage2.md" },
+    { "Stage 3: PET pairing and duplicate removal" = "stage3.md" },
+    { "Stage 4: Peak calling and merging" = "stage4.md" },
+    { "Stage 5: Detecting significant interactions" = "stage5.md" },
+    { "Stage 6: Compressing intermediate files (optional)" = "stage6.md" },
   ] },
-  { "旧版 Mango との比較" = "comparison.md" },
+  { "Comparison with legacy Mango" = "comparison.md" },
 ]
 
 [project.theme]
-language = "ja"
+language = "en"
+
+[project.extra]
+alternate = [
+  { name = "English", link = "/mango-chiapet/en/", lang = "en" },
+  { name = "日本語", link = "/mango-chiapet/ja/", lang = "ja" },
+]

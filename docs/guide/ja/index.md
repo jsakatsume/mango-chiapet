@@ -15,7 +15,7 @@
 
 Stage 5 の途中結果を調べる場合は、候補対を保存する [stage5-preprocess](stage5.md#stage5-preprocess) と、背景モデルの予測値も保存する [stage5-model](stage5.md#stage5-model) を使えます。手元のピークを使う場合は [Stage 4 の手順](stage4.md#custom-peaks)、有意判定を変える場合は [Stage 5 の引数](stage5.md#fdr) を参照してください。
 
-どのコマンドも `-h` または `--help` で引数の一覧を表示します（例 `mango-chiapet stage4 --help`）。ガイドをローカルで読むには、リポジトリのルートで `uvx --python 3.12 --from zensical==0.1.5 zensical serve` を実行してください。`serve` を `build` に変えると `site/` に HTML を生成できます。
+どのコマンドも `-h` または `--help` で引数の一覧を表示します（例 `mango-chiapet stage4 --help`）。ガイドをローカルで読むには、リポジトリのルートで `uvx --python 3.12 --from zensical==0.1.5 zensical serve -f zensical.ja.toml` を実行してください。英語版は `-f zensical.ja.toml` を省きます。`serve` を `build` に変えると、`site/ja/`（英語版は `site/en/`）に HTML を生成します。
 
 <a id="resume"></a>
 

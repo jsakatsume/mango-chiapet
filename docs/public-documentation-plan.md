@@ -1,8 +1,83 @@
 # Mango ChIA-PET 公開ドキュメント整備計画
 
-対象は ChIA-PET を知っていて、Mango 移植版を初めて使う解析者。README は GitHub 上の入口として、概要、インストール、K562 の5コマンドを載せる。Zensical はそれだけで、インストールから自分のペア FASTQ の解析、結果の確認までをたどれるようにする。
+対象は ChIA-PET を知っていて、Mango 移植版を初めて使う解析者。README は GitHub 上の入口として、概要、インストール、K562 の5コマンドを載せる。Zensical はそれだけで、インストールから自分のペア FASTQ の解析、結果の確認までをたどれるようにする。README とガイドは英語と日本語の両方で用意する。
 
-## 今回の改訂案
+## 日英対応
+
+英語と日本語のどちらでも、README と Zensical のトップから同じ内容をたどれるようにする。現行の日本語版（下の「手順中心の再構成」の後）を原文として英語版を作り、以後は両言語を同じ内容に保つ。英語版を既定とし、サイトのルートから英語版に転送する。
+
+### Zensical の仕組みと制約
+
+2026-12-05 に Zensical 0.1.5 の試作サイトで確かめた。
+
+- 1つの設定ファイルから作れるのは1言語のサイトだけ。`theme.language` が画面の文言と検索の言語を決める。言語ごとに設定ファイルを分けて別々にビルドし、`extra.alternate` の言語切替でつなぐ。
+- 両言語で同じ名前のページは、言語を切り替えると対応するページに移る。対応は切り替え先の `sitemap.xml` から探すので、両方の設定に `site_url` を書く。
+- ただし対応するページに移るのは、両言語のサイトを `/en/` と `/ja/` のように並べた場合だけだった。英語をルート、日本語をその下の `/ja/` に置くと、日本語から英語へは常に英語のトップに移り、英語から日本語へは対応するページとトップのどちらかに移った。切替をヘッドレス Chromium でクリックして確かめた。
+- ビルドは出力先を作り直すので、一方の出力先をもう一方の中に置くと消える。`site/en/` と `site/ja/` に分ければ、ビルドの順は問わない。
+- シンボリックリンクにした `assets` ディレクトリの画像は出力にコピーされず、ビルドは警告なしで終わった。画像は各言語のディレクトリに実ファイルで置く。
+- 言語切替のリンクは、公開先のパスを含む絶対パスで書く。`zensical serve` で1言語ずつ確認するときは、言語切替は働かない。
+
+### 公開先と配置
+
+| 言語 | URL | 設定ファイル | ページの置き場所 | 出力先 |
+|---|---|---|---|---|
+| 英語（既定） | `https://jsakatsume.github.io/mango-chiapet/en/` | `zensical.toml` | `docs/guide/en/` | `site/en/` |
+| 日本語 | `https://jsakatsume.github.io/mango-chiapet/ja/` | `zensical.ja.toml` | `docs/guide/ja/` | `site/ja/` |
+
+言語切替は「English」が `/mango-chiapet/en/`、「日本語」が `/mango-chiapet/ja/` を指す。`/mango-chiapet/` には英語版へ転送するページ `docs/guide/index.html` を置き、公開時は2つのビルドの後に `site/` へコピーする。公開先は GitHub Pages を想定するが、デプロイの設定は今回は入れない。
+
+| 対象 | 方針 |
+|---|---|
+| README | `README.md`（英語）と `README.ja.md`（日本語）。冒頭に互いへのリンクを置き、ガイドへのリンクは同じ言語のページに向ける。内容は現行の README と同じ（概要、インストール、Quick start）。 |
+| ガイドのページ | 現行の `docs/guide/*.md` を `docs/guide/ja/` に移し、同じ名前の英語版を `docs/guide/en/` に置く。目次の構成と順番は両言語で同じにする。 |
+| ページ内リンクの id | 両言語で同じ id を使う（`library`、`trial`、`commands`、`troubleshooting`、`check`、`resume`、`bedpe`、`linkers`、`peakinput`、`custom-peaks`、`pairs`、`fdr`）。見出しから自動で作られる id を使うのは、`stage5-preprocess`・`stage5-model` のようにコマンド名を見出しにした場合に限る。 |
+| 図 | `speed.png` はもとから英語表記なので、同じファイルを `en/assets/` と `ja/assets/` に置く。作り直したときは両方を差し替える。 |
+| 検証スクリプト | `docs/guide/scripts/` に残す。比較ページの本文のコマンドはこのパスのまま使える。ページからスクリプトへのリンクは GitHub 上のファイル（`blob/main/docs/guide/scripts/…`）に向ける。 |
+| ローカルでの閲覧 | トップページの説明を、英語版は `zensical serve`、日本語版は `zensical serve -f zensical.ja.toml` に改める。 |
+| 翻訳しないもの | `docs/` 直下の計画書と検証記録、`reference/README.md`。CLI のメッセージ、出力ファイルの列名、`stats.txt` の行名はもとから英語。 |
+
+### 翻訳の方針
+
+- 日本語版から英語版を作る。逐語訳にせず、英語の技術文書として自然な文にする。ページの節、表、コマンド、数値は日本語版と1対1に対応させる。
+- 数値、コマンド、ファイル名、引数、id は両言語で同じにする。数の表し方だけを言語に合わせる（約2.54億 → about 254 million、1,000万 → 10 million）。
+- ツールが出力する文字列は、つづりも含めて実際の表記のまま引用する（`ambigious PETs`、`MACS2 called no peaks` など）。
+- どちらかの言語を直すときは、同じコミットでもう一方も直す。
+
+### 用語の対訳
+
+出力ファイル名、`stats.txt` の行名、標準出力に英語の呼び名があるものは、それに合わせる。
+
+| 日本語 | 英語 | 合わせる先 |
+|---|---|---|
+| ピーク対、有意なピーク対 | interaction、significant interaction。初出で「PET で結ばれた2つのピーク」と説明する。 | `sample.interactions.fdr.mango`、`significant interactions` |
+| 候補対 | candidate pair | `sample.candidates.tsv` |
+| 支持 PET 数 | supporting PETs | ― |
+| 統合ピーク | merged peaks | `mergedpeaks` |
+| 重複除去 | duplicate removal | `nonduplicate PETs` |
+| 自己ライゲーションの距離閾値 | self-ligation cutoff | 標準出力の `self-ligation cutoff` |
+| 背景モデル | background model | ― |
+| ライブラリの型 | linker design | ― |
+| 2種類のハーフリンカー、ブリッジリンカー | two half-linkers、bridge linker | ― |
+| 生物学的反復、技術反復 | biological replicate、technical replicate | ― |
+| 染色体長ファイル | chromosome sizes file | ― |
+
+### 実施順と完了条件
+
+1. 現行のガイドを `docs/guide/ja/` に移し、`zensical.ja.toml` を作る。日本語版だけをビルドし、移動前と同じページが警告なしで生成されることを確かめる。
+2. README を `README.ja.md` に移し、ガイドへのリンクを `docs/guide/ja/` に付け替える。
+3. 英語版の README と11ページを作り、`zensical.toml` を英語版に改める。
+4. 両言語をビルドして転送ページを `site/` にコピーし、次を確かめる。
+   - 両言語で警告がない。
+   - 両言語でページ名、目次、id がそろっている。
+   - README を含め、ページ間・ページ内のリンク切れがない。
+   - 数値とコマンドが両言語で一致する。
+   - 公開時と同じパス（`/mango-chiapet/`）で `site/` を配信し、ルートが英語版に転送され、どのページからでも言語を切り替えると対応するページに移る。
+
+完了条件は、英語だけを読む読者が、下の「手順中心の再構成」の完了条件と同じ判断をできること。
+
+## 手順中心の再構成
+
+2026-12-05 に実施した（`884268b`）。
 
 自分のペア FASTQ を持つ読者が、Zensical のトップから読み始めて解析を始められることを目標にする。2026-12-05 に初めて使う読者の立場でトップからたどり、次の3点で迷うことを確認した。
 
