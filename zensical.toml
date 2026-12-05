@@ -1,0 +1,13 @@
+[project]
+site_name = "Mango ChIA-PET"
+docs_dir = "docs/guide"
+repo_url = "https://github.com/jsakatsume/mango-chiapet"
+nav = [
+  { "入力を準備する" = "index.md" },
+  { "解析条件を変える" = "settings.md" },
+  { "出力を読む・解析を再開する" = "results.md" },
+  { "旧版 Mango との比較" = "comparison.md" },
+]
+
+[project.theme]
+language = "ja"

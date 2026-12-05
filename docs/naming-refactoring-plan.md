@@ -33,7 +33,7 @@ Python のパスは `python/mango_chiapet/` からの相対パス。表中の新
 
 ### 1. 変更前の基準を記録する
 
-リポジトリのルートで実行する。CPython 3.12、Bowtie 1.3.1（`bowtie-build` を含む）、MACS2 2.2.6、BEDTools 2.30.0、GNU sort・gzip を使う。[開発環境](../README.md#開発環境)・[CI の実行環境](../.github/workflows/ci.yml)
+リポジトリのルートで実行する。CPython 3.12、Bowtie 1.3.1（`bowtie-build` を含む）、MACS2 2.2.6、BEDTools 2.30.0、GNU sort・gzip を使う。[開発環境](../README.md#インストール)・[CI の実行環境](../.github/workflows/ci.yml)
 
 ```sh
 uv sync --locked --python 3.12
