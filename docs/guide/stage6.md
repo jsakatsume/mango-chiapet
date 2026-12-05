@@ -20,7 +20,14 @@ mango-chiapet stage6 --outdir results --prefix sample
 | `sample.bedpe` | 重複除去前の PET を読みたいときに展開する。 |
 | `sample.tagAlign` | Stage 5 を再実行するなら展開する。 |
 
-空ファイルと欠けているファイルはスキップします。重複除去後の `sample.rmdup.bedpe`、ピーク、相互作用表はそのまま読めます。[解析を再開する手順](results.md)
+空ファイルと欠けているファイルはスキップします。重複除去後の `sample.rmdup.bedpe`、ピーク、相互作用表はそのまま読めます。
+
+圧縮後に再開するときは、必要なファイルを展開してから実行します。たとえば Stage 5 の再実行は次の2コマンドです。[途中から再開する](index.md#resume)
+
+```bash
+gzip -dk results/sample.tagAlign.gz
+mango-chiapet stage5 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes
+```
 
 ## 引数
 

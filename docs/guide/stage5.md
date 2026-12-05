@@ -8,6 +8,12 @@
 mango-chiapet stage5 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes
 ```
 
+Q 値が 0.01 未満の対だけを出すには `--FDR 0.01` を追加します。支持 PET 数の下限（既定2）も上げる場合は `--minPETS 3` などを併用します。[有意判定の引数](#fdr)
+
+```bash
+mango-chiapet stage5 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes --FDR 0.01
+```
+
 ## 入出力
 
 明示する入力は染色体長です。上の例では次の3ファイルを `results/` から自動で読みます。補助コマンド2本も同じ入力を使います。
@@ -18,7 +24,25 @@ mango-chiapet stage5 --outdir results --prefix sample --bedtoolsgenome refs/hg19
 | `sample.tagAlign`（通常の Stage 4） | 各ピークに重なるリード数（深さ）を求める。既存ピークを使った場合も、同じ試料のものを用意する。 |
 | `sample_peaks.slopPeak`（Stage 4） | 拡張・統合後のピーク座標と名前。 |
 
-**有意なピーク対は `results/sample.interactions.fdr.mango` に入ります。** 既定ではヘッダーなしの8列で、各行の末尾2列が支持 PET 数と Q 値です。件数は `sample.stats.txt`、ピークの深さは `sample_peaks.slopPeak.depth`、自己ライゲーションの距離閾値の推定に用いた集計と図は `sample.distance.txt` と `sample.distance.pdf`、背景モデルを推定できた場合の図は `sample.models.pdf` に出力します。[結果の列と読み方](results.md)
+**有意なピーク対は `results/sample.interactions.fdr.mango` に入ります。** 既定ではヘッダーなしの8列で、各行の末尾2列が支持 PET 数と Q 値です。件数は `sample.stats.txt`、ピークの深さは `sample_peaks.slopPeak.depth`、自己ライゲーションの距離閾値の推定に用いた集計と図は `sample.distance.txt` と `sample.distance.pdf`、背景モデルを推定できた場合の図は `sample.models.pdf` に出力します。
+
+<a id="pairs"></a>
+
+有意なピーク対の表は、既定でヘッダーなしのタブ区切り8列です。1行が1つのピーク対で、支持 PET 数が `--minPETS` 以上、Q 値が `--FDR` 未満の対が入ります。`--verboseoutput TRUE` では、P 値やモデルの予測値を含むヘッダー付きの18列になります。
+
+| 列 | 内容 |
+|---|---|
+| 1〜3 | ピーク1の染色体・開始・終了（BED 座標、0始まり・終了位置を含まない） |
+| 4〜6 | ピーク2の染色体・開始・終了（同じ座標系） |
+| 7 | 両ピークを結ぶ PET 数 |
+| 8 | Q 値 |
+
+`sample.stats.txt` には次の2行を追加します。
+
+| 行 | 内容 |
+|---|---|
+| `putative interactions` | 検定した候補対の数。同じ染色体にあり、中心間距離が自己ライゲーションの閾値より遠く `--maxinteractingdist` より近く、支持 PET が1件以上あるピーク対。 |
+| `significant interactions` | 有意なピーク対の数。`sample.interactions.fdr.mango` の行数。 |
 
 ## 引数
 

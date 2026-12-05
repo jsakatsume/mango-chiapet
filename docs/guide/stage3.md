@@ -17,7 +17,25 @@ mango-chiapet stage3 --outdir results --prefix sample
 | `sample.bedpe` | 照合でき、片端以上がマップした PET。重複を含む。 |
 | `sample.rmdup.bedpe` | **重複除去後の個々の PET**。Stage 4・5 が読む10列の BEDPE。 |
 | `sample.PET.distances.pdf` | PET 両端の開始位置の差の分布。集計対象に正の差が2件以上あるときに出力する。 |
-| `sample.stats.txt` | 照合した PET 数、重複数、重複除去後の件数など。 |
+| `sample.stats.txt` | PET の件数（下表）。 |
+
+<a id="bedpe"></a>
+
+`sample.rmdup.bedpe` は1行が1 PET です。1〜6列は両端の座標（染色体・開始・終了）、7列目はリード名、8列目は `.`、9・10列目は各端の鎖です。マップしなかった端は染色体名が `*` になります。
+
+```bash
+head -n 5 results/sample.rmdup.bedpe
+```
+
+`sample.stats.txt` には次の5行を追加します。
+
+| 行 | 内容 |
+|---|---|
+| `aligned PETs` | 照合でき、片端以上がマップした PET の数。`sample.bedpe` の行数。 |
+| `duplicate PETs` | PCR 重複として除いた PET の数。 |
+| `nonduplicate PETs` | 重複除去後の PET の数。`sample.rmdup.bedpe` の行数。 |
+| `intrachromosomal PETs` | 重複除去後の PET のうち、両端が同じ染色体のもの。 |
+| `interchromosomal PETs` | 重複除去後の PET のうち、両端の染色体名が異なるもの。片端がマップしなかった（`*`）PET も含む。 |
 
 ## 引数
 

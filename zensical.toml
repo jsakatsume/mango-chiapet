@@ -4,7 +4,9 @@ docs_dir = "docs/guide"
 repo_url = "https://github.com/jsakatsume/mango-chiapet"
 nav = [
   { "解析の流れ" = "index.md" },
-  { "入力を準備する" = "inputs.md" },
+  { "インストール" = "install.md" },
+  { "K562 で試す" = "inputs.md" },
+  { "自分のデータで解析する" = "own-data.md" },
   { "コマンドリファレンス" = [
     { "Stage 1　リンカーの分類とトリミング" = "stage1.md" },
     { "Stage 2　マッピング" = "stage2.md" },
@@ -13,8 +15,6 @@ nav = [
     { "Stage 5　有意なピーク対の検出" = "stage5.md" },
     { "Stage 6　中間ファイルの圧縮（任意）" = "stage6.md" },
   ] },
-  { "目的別の設定例" = "settings.md" },
-  { "出力を読む・解析を再開する" = "results.md" },
   { "旧版 Mango との比較" = "comparison.md" },
 ]
 

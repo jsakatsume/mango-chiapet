@@ -31,4 +31,4 @@ mango-chiapet stage4 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix 
 mango-chiapet stage5 --bedtoolsgenome refs/hg19.sizes --outdir results --prefix sample
 ```
 
-有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[出力の読み方](docs/guide/results.md) · [旧版 Mango との比較](docs/guide/comparison.md)
+有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[結果の確かめ方](docs/guide/inputs.md#check) · [旧版 Mango との比較](docs/guide/comparison.md)

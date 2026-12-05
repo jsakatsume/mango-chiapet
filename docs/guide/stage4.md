@@ -10,12 +10,7 @@ Stage 3 の後、hg19 の染色体長を指定してピークを検出します�
 mango-chiapet stage4 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes
 ```
 
-手元で用意したピークを使う場合は、次のように第4列に名前のある BED または narrowPeak を指定します。
-
-```bash
-mango-chiapet stage4 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes \
-  --peakinput peaks.bed
-```
+手元で用意したピークを使う場合は、[既存のピークで Stage 5 まで進める](#custom-peaks) の手順に従います。
 
 ## 入出力
 
@@ -27,7 +22,7 @@ mango-chiapet stage4 --outdir results --prefix sample --bedtoolsgenome refs/hg19
 | 自動で読む入力 | Stage 3 の `sample.rmdup.bedpe` | なし |
 | 生成物 | `sample.tagAlign`、検出した `sample_peaks.narrowPeak`、統合した `sample_peaks.slopPeak` | 統合した `sample_peaks.slopPeak` |
 
-両方の場合で、`sample.stats.txt` に統合前後のピーク数を記録します。既存ピークから Stage 5 に進むときは、同じ試料の `sample.rmdup.bedpe` と、それから作った `sample.tagAlign` も必要です。[既存ピークで Stage 5 まで実行する手順](settings.md#custom-peaks)
+両方の場合で、`sample.stats.txt` に次の2行を追加します。`peaks` は MACS2 で検出した、または `--peakinput` で渡したピークの数です。`mergedpeaks` は拡張・統合し、`--blacklist` の区間と重なるものを除いた後の区間数です。既存ピークから Stage 5 に進むときは、同じ試料の `sample.rmdup.bedpe` と、それから作った `sample.tagAlign` も必要です。[既存のピークで Stage 5 まで進める](#custom-peaks)
 
 ## 引数
 
@@ -49,3 +44,29 @@ mango-chiapet stage4 --outdir results --prefix sample --bedtoolsgenome refs/hg19
 | `--MACS_qvalue` | 任意 | 数値、既定 `0.05` | MACS2 がピークを検出する際の Q 値の閾値。ピーク対の有意判定は Stage 5 の `--FDR` で設定する。 |
 | `--MACS_shiftsize` | 任意 | 断片長（整数 bp）、既定 `NULL` | 既定では MACS2 が断片長を推定する。値を指定すると `--nomodel --extsize` で長さを固定する。 |
 | `--macs2path` | 任意 | 実行ファイル名またはパス、既定 `NULL` | 既定では PATH 上の `macs2` を使う。 |
+
+<a id="custom-peaks"></a>
+
+## 既存のピークで Stage 5 まで進める
+
+Stage 3 まで実行し、同じ参照ゲノム上のピーク（第4列に名前のある BED または narrowPeak）を用意します。次の例は `peaks.bed` を左右各500 bp 拡張して統合します。元の座標のまま統合するには `--peakslop 0` を追加します。[`--peakinput` の引数](#peakinput)
+
+```bash
+mango-chiapet stage4 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes \
+  --peakinput peaks.bed
+```
+
+Stage 5 にはピークの深さを数えるための `results/sample.tagAlign` も必要です。今回の `sample.rmdup.bedpe` を使って通常の Stage 4 をすでに実行した場合は、その tagAlign を使えます。初めて作る場合は、通常の Stage 4 と同じように、マップした各端を1行ずつ出力し、鎖を反転します。
+
+```bash
+awk -F '\t' 'BEGIN {OFS="\t"}
+  $1 != "*" {print $1, $2, $3, $7, 0, ($9  == "-" ? "+" : "-")}
+  $4 != "*" {print $4, $5, $6, $7, 0, ($10 == "-" ? "+" : "-")}
+' results/sample.rmdup.bedpe > results/sample.tagAlign
+```
+
+統合ピーク、tagAlign、重複除去後の BEDPE がそろったら Stage 5 を実行します。
+
+```bash
+mango-chiapet stage5 --outdir results --prefix sample --bedtoolsgenome refs/hg19.sizes
+```
