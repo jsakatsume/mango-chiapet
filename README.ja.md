@@ -39,3 +39,11 @@ mango-chiapet stage5 --bedtoolsgenome refs/genome.sizes --outdir results --prefi
 既定値は、2種類のハーフリンカーを使うライブラリとヒトのゲノムに合わせてあります。ブリッジリンカーのライブラリやヒト以外の生物種では、引数を追加します。[自分のデータで解析する](docs/guide/ja/own-data.md)
 
 有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[出力の列](docs/guide/ja/stage5.md#pairs) · [公開データ（K562）で試す](docs/guide/ja/inputs.md) · [旧版 Mango との比較](docs/guide/ja/comparison.md)
+
+## ライセンス
+
+Copyright (C) 2026 jsakatsume
+
+GNU General Public License バージョン2以降（`GPL-2.0-or-later`）で公開しています。条件は [LICENSE](LICENSE) を参照してください。
+
+Mango ChIA-PET は、Douglas H. Phanstiel による [Mango](https://github.com/dphansti/mango)（`GPL (>= 2)`）の移植版です。その改変版 [nakatolab/mango_multithreads_wang](https://github.com/nakatolab/mango_multithreads_wang/tree/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2) のコミット `f6be5b9` を基準に、Python と Rust で書き直しました。

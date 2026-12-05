@@ -39,3 +39,11 @@ mango-chiapet stage5 --bedtoolsgenome refs/genome.sizes --outdir results --prefi
 The defaults are set for libraries with two half-linkers and for the human genome. For bridge-linker libraries or other species, add a few arguments. [Analyze your own data](docs/guide/en/own-data.md)
 
 Significant interactions are written to `results/sample.interactions.fdr.mango`. [Output columns](docs/guide/en/stage5.md#pairs) · [Try it on public data (K562)](docs/guide/en/inputs.md) · [Comparison with legacy Mango](docs/guide/en/comparison.md)
+
+## License
+
+Copyright (C) 2026 jsakatsume
+
+Licensed under the GNU General Public License, version 2 or later (`GPL-2.0-or-later`). See [LICENSE](LICENSE) for the terms.
+
+Mango ChIA-PET is a port of [Mango](https://github.com/dphansti/mango) by Douglas H. Phanstiel, which is licensed under `GPL (>= 2)`. It was rewritten in Python and Rust based on commit `f6be5b9` of the modified version [nakatolab/mango_multithreads_wang](https://github.com/nakatolab/mango_multithreads_wang/tree/f6be5b96e83c2d447fe76d9b1bde18f72fcbe6c2).
