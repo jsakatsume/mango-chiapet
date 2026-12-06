@@ -64,7 +64,10 @@ def merge_result_counts(staged_stats, published_stats, counts):
     if not marker:
         raise ValueError(f"missing Results section in {published_stats}")
     previous, separator, footer = body.partition("\n\n")
-    merged = dict(line.split(" : ", 1) for line in previous.splitlines())
+    merged = {}
+    for line in previous.splitlines():
+        key, value = line.split(" : ", 1)
+        merged[key] = value
     merged.update(counts)
     rows = "\n".join(f"{key} : {merged[key]}" for key in sorted(merged))
     staged_stats.write_text(
@@ -96,17 +99,21 @@ def publish(files, outdir, inputs, log, *, stats=None, remove=()):
             input_paths.add(path.resolve())
         backups = {}
         replaced = []
+        staged_files = list(files)
         if stats is not None:
             staged_stats, published_stats, counts = stats
-            files = [*files, (staged_stats, published_stats)]
-        files = [*files, *((None, path) for path in remove if os.path.lexists(path))]
+            staged_files.append((staged_stats, published_stats))
+        files = [
+            *staged_files,
+            *((None, path) for path in remove if os.path.lexists(path)),
+        ]
         for source, dest in files:
             if dest.resolve() in input_paths:
                 raise ValueError(f"output would overwrite an input: {dest}")
             if dest.is_symlink() or (dest.exists() and not dest.is_file()):
                 raise ValueError(f"expected regular output file: {dest}")
             if dest.exists():
-                backup = files[0][0].parent / f"backup-{len(backups)}"
+                backup = staged_files[0][0].parent / f"backup-{len(backups)}"
                 os.link(dest, backup)
                 backups[dest] = backup
         if stats is not None:

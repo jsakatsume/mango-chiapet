@@ -24,6 +24,12 @@ repos:
         entry: cargo fmt --all
         files: '\.rs$'
         pass_filenames: false
+      - id: ty
+        name: ty check (package and tests)
+        language: system
+        entry: uv run --no-sync ty check python/mango_chiapet tests
+        files: '^(?:(?:python|tests)/.*\.pyi?|pyproject\.toml|uv\.lock)$'
+        pass_filenames: false
       - id: commitizen
         name: Conventional Commits
         language: system
