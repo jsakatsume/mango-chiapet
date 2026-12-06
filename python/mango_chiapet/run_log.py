@@ -39,7 +39,13 @@ class RunLog:
         self.removed = []
 
     def record(self, event, **details):
-        row = dict(time=datetime.now(UTC).isoformat(), run_id=self.run_id, stage=self.stage, event=event, **details)
+        row = dict(
+            time=datetime.now(UTC).isoformat(),
+            run_id=self.run_id,
+            stage=self.stage,
+            event=event,
+            **details,
+        )
         line = json.dumps(row, default=str, allow_nan=False) + "\n"
         with self.lock:
             fcntl.flock(self.stream, fcntl.LOCK_EX)
@@ -60,8 +66,13 @@ class RunLog:
         if program not in self.tools:
             self.tools.add(program)
             try:
-                probe = subprocess.run([program, "--version"], capture_output=True,
-                                       timeout=10, text=True, errors="replace")
+                probe = subprocess.run(
+                    [program, "--version"],
+                    capture_output=True,
+                    timeout=10,
+                    text=True,
+                    errors="replace",
+                )
                 lines = (probe.stdout.strip() or probe.stderr.strip()).splitlines()
                 tool_version = lines[0] if probe.returncode == 0 and lines else None
             except (OSError, subprocess.TimeoutExpired):
@@ -77,7 +88,12 @@ class RunLog:
                     sys.stderr.write(message)
                     sys.stderr.flush()
                     message = message.rstrip("\r\n")
-                    self.record("tool_stderr", program=program, operation=operation, message=message)
+                    self.record(
+                        "tool_stderr",
+                        program=program,
+                        operation=operation,
+                        message=message,
+                    )
                     if message:
                         tail.append(message)
                     if mate:
@@ -96,7 +112,9 @@ class RunLog:
             raise
 
     def run(self, command, *, operation=None, mate=None, **kwargs):
-        with self.tool_stderr(command[0], operation or f"{command[0]} {command[1]}", mate) as stderr:
+        with self.tool_stderr(
+            command[0], operation or f"{command[0]} {command[1]}", mate
+        ) as stderr:
             return subprocess.run(command, stderr=stderr, **kwargs)
 
 
@@ -120,24 +138,42 @@ def run_log(args, inputs):
                 raise ValueError(f"log would overwrite an input: {source}")
         log = RunLog(stream, args.command)
         started = monotonic()
-        params = {k: str(v) if isinstance(v, float) and not math.isfinite(v) else v
-                  for k, v in vars(args).items() if k not in {"command", "stage", "run"}}
-        log.record("start", version=version("mango-chiapet"), parameters=params, cwd=Path.cwd(),
-                   inputs=[p.absolute() for p in inputs])
+        params = {
+            k: str(v) if isinstance(v, float) and not math.isfinite(v) else v
+            for k, v in vars(args).items()
+            if k not in {"command", "stage", "run"}
+        }
+        log.record(
+            "start",
+            version=version("mango-chiapet"),
+            parameters=params,
+            cwd=Path.cwd(),
+            inputs=[p.absolute() for p in inputs],
+        )
         result = {"status": "success"}
         try:
             with warnings.catch_warnings():
                 previous = warnings.showwarning
 
-                def showwarning(message, category, filename, lineno, file=None, line=None):
+                def showwarning(
+                    message, category, filename, lineno, file=None, line=None
+                ):
                     log.record("warning", message=f"{category.__name__}: {message}")
                     previous(message, category, filename, lineno, file, line)
 
                 warnings.showwarning = showwarning
                 yield log
         except BaseException as exc:
-            result = dict(status="failed", operation=log.operation, error=error_message(exc))
+            result = dict(
+                status="failed", operation=log.operation, error=error_message(exc)
+            )
             raise
         finally:
-            log.record("end", **result, elapsed_seconds=round(monotonic() - started, 6),
-                       counts=log.counts, written=log.written, removed=log.removed)
+            log.record(
+                "end",
+                **result,
+                elapsed_seconds=round(monotonic() - started, 6),
+                counts=log.counts,
+                written=log.written,
+                removed=log.removed,
+            )

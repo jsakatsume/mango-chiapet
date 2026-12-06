@@ -12,7 +12,9 @@ from . import legacy_format
 from .diagnostics import plot_models
 
 
-PREDICTION_HEADER = "P_IAB_distance\tP_combos_distance\tP_IAB_depth\tP_combos_depth\tp_binom"
+PREDICTION_HEADER = (
+    "P_IAB_distance\tP_combos_distance\tP_IAB_depth\tP_combos_depth\tp_binom"
+)
 
 
 class InsufficientPairs(ValueError):
@@ -23,9 +25,19 @@ def spline_knot_count(n):
     # Default knot subsampling in R's .nknots.smspl.
     if n < 50:
         return n
-    for low, high, first, last in ((50, 200, 50, 100), (200, 800, 100, 140), (800, 3200, 140, 200)):
+    for low, high, first, last in (
+        (50, 200, 50, 100),
+        (200, 800, 100, 140),
+        (800, 3200, 140, 200),
+    ):
         if n < high:
-            return int(2 ** (math.log2(first) + (math.log2(last) - math.log2(first)) * (n - low) / (high - low)))
+            return int(
+                2
+                ** (
+                    math.log2(first)
+                    + (math.log2(last) - math.log2(first)) * (n - low) / (high - low)
+                )
+            )
     return int(200 + (n - 3200) ** 0.2)
 
 
@@ -35,7 +47,9 @@ def spline_predictions(means, probabilities, values, *, curves=None):
     x = np.log10(means[valid])
     y = probabilities[valid]
     if len(x) < 4:
-        raise ValueError("need at least four populated bins with distinct positive means for the spline")
+        raise ValueError(
+            "need at least four populated bins with distinct positive means for the spline"
+        )
     # The bins are sorted. R pools near-equal x with unit weight per original point.
     q1, q3 = np.quantile(x, [0.25, 0.75])
     tol = 1e-6 * (q3 - q1)
@@ -63,17 +77,21 @@ def spline_predictions(means, probabilities, values, *, curves=None):
     change = np.diff(curvature, axis=0)
     middle = curvature[:-1] + 0.5 * change
     widths = np.diff(breaks)[:, None]
-    penalty = middle.T @ (widths * middle) + (0.3330 - 0.25) * (change.T @ (widths * change))
+    penalty = middle.T @ (widths * middle) + (0.3330 - 0.25) * (
+        change.T @ (widths * change)
+    )
     # sbart.c uses only this interior trace for the relative smoothing parameter.
     ratio = gram.diagonal()[2:-3].sum() / penalty.diagonal()[2:-3].sum()
     system = gram + (ratio * 16 ** (6 * 0.75 - 2)) * penalty
     bands = np.zeros((4, len(system)))
     for i in range(4):
-        bands[i, :len(system) - i] = system.diagonal(-i)
+        bands[i, : len(system) - i] = system.diagonal(-i)
     try:
         coefficients = solveh_banded(bands, design.T @ sums, lower=True)
     except np.linalg.LinAlgError as exc:
-        raise ValueError("could not solve the Stage 5 spline for these bin means") from exc
+        raise ValueError(
+            "could not solve the Stage 5 spline for these bin means"
+        ) from exc
     fit = BSpline(knots, coefficients, 3)
 
     def predict(log_values):
@@ -88,7 +106,9 @@ def spline_predictions(means, probabilities, values, *, curves=None):
         # Use the same fit as scoring. R plots it before applying the probability caps.
         curves.append((log_means, probabilities[valid], predict(log_means)))
     with np.errstate(divide="ignore", invalid="ignore"):
-        return np.clip(predict(np.log10(values)), probabilities.min(), probabilities.max())
+        return np.clip(
+            predict(np.log10(values)), probabilities.min(), probabilities.max()
+        )
 
 
 def bin_indices(values, num_bins):
@@ -120,10 +140,14 @@ def combo_histograms(depth_file, chromosomes, cutoff, maximum, borders):
             if lo >= hi:
                 continue
             # Only materialize partners of one peak inside the open distance window.
-            for axis, values in enumerate((centers[lo:hi] - centers[i], depths[lo:hi] * depths[i])):
+            for axis, values in enumerate(
+                (centers[lo:hi] - centers[i], depths[lo:hi] * depths[i])
+            ):
                 bins = np.searchsorted(borders[axis], values, side="right")
                 counts[axis] += np.bincount(bins, minlength=len(counts[axis]))
-                sums[axis] += np.bincount(bins, weights=values, minlength=len(counts[axis]))
+                sums[axis] += np.bincount(
+                    bins, weights=values, minlength=len(counts[axis])
+                )
     return counts, sums
 
 
@@ -139,7 +163,11 @@ def write_table(path, header, columns):
     with path.open("w") as out:
         print(header, file=out)
         for row in zip(*columns, strict=True):
-            print(*(legacy_format.format_number(str(value)) for value in row), sep="\t", file=out)
+            print(
+                *(legacy_format.format_number(str(value)) for value in row),
+                sep="\t",
+                file=out,
+            )
 
 
 def fit_models(args, directory, cutoff, number, chromosomes):
@@ -152,16 +180,27 @@ def fit_models(args, directory, cutoff, number, chromosomes):
     """
     num_bins = min(args.numofbins, number)
     if num_bins < 4:
-        raise InsufficientPairs("need at least four candidate pairs and four bins to fit the Stage 5 model")
-    pets, distance, depth = np.loadtxt(directory / "candidates.tsv", skiprows=1, usecols=(9, 10, 11),
-                                       delimiter="\t", comments=None, unpack=True)
+        raise InsufficientPairs(
+            "need at least four candidate pairs and four bins to fit the Stage 5 model"
+        )
+    pets, distance, depth = np.loadtxt(
+        directory / "candidates.tsv",
+        skiprows=1,
+        usecols=(9, 10, 11),
+        delimiter="\t",
+        comments=None,
+        unpack=True,
+    )
     if len(np.unique(distance)) < 4:
-        raise InsufficientPairs("need at least four distinct candidate distances to fit the Stage 5 model")
+        raise InsufficientPairs(
+            "need at least four distinct candidate distances to fit the Stage 5 model"
+        )
     axes = (distance, depth)
     partitions = [bin_indices(values, num_bins) for values in axes]
     borders, assignments = zip(*partitions)
-    combo_counts, combo_sums = combo_histograms(directory / "peaks.depth", chromosomes,
-                                               cutoff, args.maxinteractingdist, borders)
+    combo_counts, combo_sums = combo_histograms(
+        directory / "peaks.depth", chromosomes, cutoff, args.maxinteractingdist, borders
+    )
     total_combos = int(combo_counts[0].sum())
     fit_pets = pets
     curves = []
@@ -170,22 +209,41 @@ def fit_models(args, directory, cutoff, number, chromosomes):
         for i, (axis, values) in enumerate(zip(("distance", "depth"), axes)):
             bins = assignments[i]
             n = len(borders[i]) + 1
-            observed = model_table(np.bincount(bins, weights=values, minlength=n),
-                                   np.bincount(bins, minlength=n), np.bincount(bins, weights=fit_pets, minlength=n))
+            observed = model_table(
+                np.bincount(bins, weights=values, minlength=n),
+                np.bincount(bins, minlength=n),
+                np.bincount(bins, weights=fit_pets, minlength=n),
+            )
             combos = model_table(combo_sums[i], combo_counts[i], combo_counts[i])[:3]
-            for kind, table, header in (("IAB", observed, "meanofx\tsumofy\tpvals\tsumofx\tcountofx"),
-                                        ("combo", combos, f"\tsumofy_{'dist' if i == 0 else 'depth'}\t")):
-                write_table(directory / f"{axis}_{kind}_model.{iteration}.text", header, table)
-                predictions.append(spline_predictions(table[0], table[2], values,
-                                                      curves=curves if iteration == 2 else None))
+            for kind, table, header in (
+                ("IAB", observed, "meanofx\tsumofy\tpvals\tsumofx\tcountofx"),
+                ("combo", combos, f"\tsumofy_{'dist' if i == 0 else 'depth'}\t"),
+            ):
+                write_table(
+                    directory / f"{axis}_{kind}_model.{iteration}.text", header, table
+                )
+                predictions.append(
+                    spline_predictions(
+                        table[0],
+                        table[2],
+                        values,
+                        curves=curves if iteration == 2 else None,
+                    )
+                )
         pet_distance, combo_distance, pet_depth, combo_depth = predictions
         with np.errstate(divide="ignore", invalid="ignore"):
-            p_binom = pet_distance * pet_depth / (combo_distance * combo_depth * total_combos)
+            p_binom = (
+                pet_distance * pet_depth / (combo_distance * combo_depth * total_combos)
+            )
         total_pets = int(fit_pets.sum())
         # Both tests use the original observed PET count, including enriched pairs.
         p_values = binom.sf(pets - 1, total_pets, p_binom)
-        print(f"model fit {iteration}: {total_pets} PETs, {total_combos} possible pairs")
-        args.log.counts.update({f"model fit {iteration} PETs": total_pets, "possible pairs": total_combos})
+        print(
+            f"model fit {iteration}: {total_pets} PETs, {total_combos} possible pairs"
+        )
+        args.log.counts.update(
+            {f"model fit {iteration} PETs": total_pets, "possible pairs": total_combos}
+        )
         if iteration == 1:
             # R zeros the PET count of enriched pairs but retains their x values and bin membership.
             fit_pets = np.where(p_values < 1 / total_combos, 0, pets)
@@ -197,4 +255,9 @@ def write_predictions(path, predictions):
     with path.open("w") as out:
         print("name", PREDICTION_HEADER, sep="\t", file=out)
         for i, values in enumerate(zip(*predictions, strict=True), 1):
-            print(f"pair_{i}", *(legacy_format.format_number(str(x)) for x in values), sep="\t", file=out)
+            print(
+                f"pair_{i}",
+                *(legacy_format.format_number(str(x)) for x in values),
+                sep="\t",
+                file=out,
+            )

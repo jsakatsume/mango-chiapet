@@ -23,11 +23,31 @@ class Peak(NamedTuple):
 
 def peak_overlaps(args, reads, peaks):
     bedtools = "bedtools" if args.bedtoolspath == "NULL" else args.bedtoolspath
-    slop = [bedtools, "slop", "-l", "0", "-r", str(args.extendreads), "-s", "-i", reads, "-g", args.bedtoolsgenome]
+    slop = [
+        bedtools,
+        "slop",
+        "-l",
+        "0",
+        "-r",
+        str(args.extendreads),
+        "-s",
+        "-i",
+        reads,
+        "-g",
+        args.bedtoolsgenome,
+    ]
     intersect = [bedtools, "intersect", "-wo", "-a", "stdin", "-b", peaks]
-    with args.log.tool_stderr(bedtools, "BEDTools slop and intersect") as stderr, \
-            subprocess.Popen(slop, stdout=subprocess.PIPE, stderr=stderr) as extended:
-        with subprocess.Popen(intersect, stdin=extended.stdout, stdout=subprocess.PIPE, stderr=stderr, text=True) as hits:
+    with (
+        args.log.tool_stderr(bedtools, "BEDTools slop and intersect") as stderr,
+        subprocess.Popen(slop, stdout=subprocess.PIPE, stderr=stderr) as extended,
+    ):
+        with subprocess.Popen(
+            intersect,
+            stdin=extended.stdout,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+        ) as hits:
             extended.stdout.close()  # Propagate a broken pipe if intersect exits early.
             with hits.stdout:
                 for line in hits.stdout:
@@ -54,19 +74,25 @@ def chromosome_names(value):
 
 def selected_chromosomes(args):
     with args.bedtoolsgenome.open() as genome:
-        reference = dict.fromkeys(line.split("\t", 1)[0] for line in genome if line.strip())
+        reference = dict.fromkeys(
+            line.split("\t", 1)[0] for line in genome if line.strip()
+        )
     if args.chrominclude == "NULL":
         chromosomes = [chrom for chrom in reference if "_" not in chrom]
     else:
         chromosomes = chromosome_names(args.chrominclude)
         unknown = set(chromosomes).difference(reference)
         if unknown:
-            raise ValueError(f"--chrominclude: names missing from {args.bedtoolsgenome}: {', '.join(sorted(unknown))}")
+            raise ValueError(
+                f"--chrominclude: names missing from {args.bedtoolsgenome}: {', '.join(sorted(unknown))}"
+            )
     if args.chromexclude != "NULL":
         excluded = set(chromosome_names(args.chromexclude))
         unmatched = excluded.difference(chromosomes)
         if unmatched:
-            args.log.warning(f"Warning: --chromexclude: no match among selected chromosomes: {', '.join(sorted(unmatched))}")
+            args.log.warning(
+                f"Warning: --chromexclude: no match among selected chromosomes: {', '.join(sorted(unmatched))}"
+            )
         chromosomes = [chrom for chrom in chromosomes if chrom not in excluded]
     return chromosomes
 
@@ -102,18 +128,29 @@ def write_pet_ends_and_bin_distances(args, bedpe, selected, reads):
 def estimate_self_ligation_cutoff(bins, same, different, biascut, table_path):
     # The legacy diagnostic requires at least one finite log2(S/D).
     if not any(s and d for s, d in zip(same, different)):
-        raise ValueError("no distance bin contains both same- and different-strand PETs")
+        raise ValueError(
+            "no distance bin contains both same- and different-strand PETs"
+        )
     cutoff = math.nan
     with table_path.open("w") as out:
-        print("bins", "Scounts", "Dcounts", "S_over_D", "percentSelf", sep="\t", file=out)
+        print(
+            "bins", "Scounts", "Dcounts", "S_over_D", "percentSelf", sep="\t", file=out
+        )
         for edge, s, d in zip(bins, same, different, strict=True):
-            bp = 10 ** edge
+            bp = 10**edge
             ratio = s / d if d else (math.inf if s else math.nan)
             bias = (d - s) / (s + d) if s + d else math.nan
             if math.isnan(cutoff) and bias < biascut:
                 cutoff = float(format(bp, ".5g"))
-            print(legacy_format.format_number(str(bp)), s, d, legacy_format.format_number(str(ratio)),
-                  legacy_format.format_number(str(bias)), sep="\t", file=out)
+            print(
+                legacy_format.format_number(str(bp)),
+                s,
+                d,
+                legacy_format.format_number(str(ratio)),
+                legacy_format.format_number(str(bias)),
+                sep="\t",
+                file=out,
+            )
     return cutoff
 
 
@@ -128,8 +165,23 @@ def count_peak_pair_support(args, peaks, reads, events, cutoff):
     reads.unlink()
 
     # Group by chromosome and BEDPE row so only the two ends of one PET can pair.
-    args.log.run(["sort", "-T", events.parent, "-t", "\t", "-k1,1", "-k2,2", "-o", events, events],
-                 env={**os.environ, "LC_ALL": "C"}, operation="sort peak overlaps", check=True)
+    args.log.run(
+        [
+            "sort",
+            "-T",
+            events.parent,
+            "-t",
+            "\t",
+            "-k1,1",
+            "-k2,2",
+            "-o",
+            events,
+            events,
+        ],
+        env={**os.environ, "LC_ALL": "C"},
+        operation="sort peak overlaps",
+        check=True,
+    )
     args.log.operation = "count candidate pairs"
     pairs = defaultdict(Counter)
     with events.open() as source:
@@ -154,21 +206,39 @@ def prepare(args, bedpe, tags, peaks, directory: Path, chromosomes):
     depths = peak_depths(args, tags, peaks, directory / "peaks.depth")
     reads, events = directory / "ends.bed", directory / "events.tsv"
     args.log.operation = "estimate self-ligation cutoff from PET distances"
-    bins, same, different = write_pet_ends_and_bin_distances(args, bedpe, set(chromosomes), reads)
-    cutoff = estimate_self_ligation_cutoff(bins, same, different, args.biascut, directory / "distance.txt")
+    bins, same, different = write_pet_ends_and_bin_distances(
+        args, bedpe, set(chromosomes), reads
+    )
+    cutoff = estimate_self_ligation_cutoff(
+        bins, same, different, args.biascut, directory / "distance.txt"
+    )
     pairs = count_peak_pair_support(args, peaks, reads, events, cutoff)
 
     number = 0
     with (directory / "candidates.tsv").open("w") as out:
-        print("chrom1\tstart1\tend1\tchrom2\tstart2\tend2\tname\tpeak1\tpeak2\tPETs\tdistance\tdepth_product",
-              file=out)
+        print(
+            "chrom1\tstart1\tend1\tchrom2\tstart2\tend2\tname\tpeak1\tpeak2\tPETs\tdistance\tdepth_product",
+            file=out,
+        )
         for chrom in chromosomes:
             # Old findPairs keys are joined by a literal colon before sorting.
             counts = pairs[chrom]
-            for a, b in sorted(counts, key=lambda pair: pair[0].name + ":" + pair[1].name):
+            for a, b in sorted(
+                counts, key=lambda pair: pair[0].name + ":" + pair[1].name
+            ):
                 number += 1
                 depth1 = depths.get((chrom, a.name), 0)
                 depth2 = depths.get((chrom, b.name), 0)
-                print(*a[:3], *b[:3], f"pair_{number}", depth1, depth2, counts[a, b],
-                      format(a.distance_to(b), ".15g"), depth1 * depth2, sep="\t", file=out)
+                print(
+                    *a[:3],
+                    *b[:3],
+                    f"pair_{number}",
+                    depth1,
+                    depth2,
+                    counts[a, b],
+                    format(a.distance_to(b), ".15g"),
+                    depth1 * depth2,
+                    sep="\t",
+                    file=out,
+                )
     return cutoff, number

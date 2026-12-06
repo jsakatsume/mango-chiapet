@@ -19,7 +19,9 @@ def generate(work: Path) -> None:
         pairs.append((int(row[1]), row[8], int(row[4]), row[9]))
 
     # Concentrate additional short-range PETs at each anchor for MACS2 to call.
-    for i, line in enumerate((template / "model_peaks.slopPeak").read_text().splitlines()):
+    for i, line in enumerate(
+        (template / "model_peaks.slopPeak").read_text().splitlines()
+    ):
         start = int(line.split("\t")[1])
         for offset in range(16 + 2 * i):
             pairs.append((start + 140 + offset, "-", start + 240 + offset, "+"))
@@ -27,8 +29,11 @@ def generate(work: Path) -> None:
     complement = str.maketrans("ACGT", "TGCA")
     with (work / "r1.fastq").open("w") as r1, (work / "r2.fastq").open("w") as r2:
         for i, (left, strand1, right, strand2) in enumerate(pairs, 1):
-            for mate, start, strand, out in ((1, left, strand1, r1), (2, right, strand2, r2)):
-                read = sequence[start:start + 20]
+            for mate, start, strand, out in (
+                (1, left, strand1, r1),
+                (2, right, strand2, r2),
+            ):
+                read = sequence[start : start + 20]
                 if strand == "-":
                     read = read.translate(complement)[::-1]
                 read += "GTTGGATAAG"

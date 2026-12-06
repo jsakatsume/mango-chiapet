@@ -24,13 +24,16 @@ mod _core {
     use pyo3::prelude::*;
 
     #[pymodule_export]
-    use super::linkers::classify_and_trim_fastq;
-    #[pymodule_export]
     use super::bedpe::build_and_deduplicate_bedpe;
+    #[pymodule_export]
+    use super::linkers::classify_and_trim_fastq;
 
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add("parse_fastq", module.getattr("classify_and_trim_fastq")?)?;
-        module.add("build_bedpe", module.getattr("build_and_deduplicate_bedpe")?)
+        module.add(
+            "build_bedpe",
+            module.getattr("build_and_deduplicate_bedpe")?,
+        )
     }
 }

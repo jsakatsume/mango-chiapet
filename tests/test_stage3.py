@@ -14,11 +14,25 @@ CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
 
 
 def write_sams(out, mates):
-    for mate, records in enumerate(mates, 1):
+    for mate, alignments in enumerate(mates, 1):
         with (out / f"tiny_{mate}.same.sam").open("w") as sam:
-            for name, flag, chrom, pos, seq in records:
+            for name, flag, chrom, pos, seq in alignments:
                 cigar = "*" if chrom == "*" else f"{len(seq)}M"
-                print(name, flag, chrom, pos, 0, cigar, "*", 0, 0, seq, "*", sep="\t", file=sam)
+                print(
+                    name,
+                    flag,
+                    chrom,
+                    pos,
+                    0,
+                    cigar,
+                    "*",
+                    0,
+                    0,
+                    seq,
+                    "*",
+                    sep="\t",
+                    file=sam,
+                )
 
 
 # Deliberately different orders and counts, with distinct names at duplicate coordinates.
@@ -66,18 +80,27 @@ class Stage3Tests(unittest.TestCase):
         self.out = Path(tmp.name)
 
     def stage3(self, *args, check=True):
-        return subprocess.run([CLI, "stage3", "--outdir", self.out, "--prefix", "tiny", *args],
-                              capture_output=True, text=True, check=check)
+        return subprocess.run(
+            [CLI, "stage3", "--outdir", self.out, "--prefix", "tiny", *args],
+            capture_output=True,
+            text=True,
+            check=check,
+        )
 
     def test_pairing_and_first_record_per_bin(self):
         write_sams(self.out, MATES)
         self.stage3()
         for suffix, indices in (("bedpe", range(7)), ("rmdup.bedpe", (0, 3, 1, 6, 2))):
             expected = "".join(RAW[i].replace(" ", "\t") + "\n" for i in indices)
-            self.assertEqual((self.out / f"tiny.{suffix}").read_bytes(), expected.encode())
+            self.assertEqual(
+                (self.out / f"tiny.{suffix}").read_bytes(), expected.encode()
+            )
         stats = (self.out / "tiny.stats.txt").read_text()
-        self.assertEqual(stats, "Results:\naligned PETs : 7\nduplicate PETs : 2\n"
-                         "interchromosomal PETs : 2\nintrachromosomal PETs : 3\nnonduplicate PETs : 5\n")
+        self.assertEqual(
+            stats,
+            "Results:\naligned PETs : 7\nduplicate PETs : 2\n"
+            "interchromosomal PETs : 2\nintrachromosomal PETs : 3\nnonduplicate PETs : 5\n",
+        )
         self.stage3()
         self.assertEqual((self.out / "tiny.stats.txt").read_text(), stats)
 
@@ -97,7 +120,9 @@ class Stage3Tests(unittest.TestCase):
         count = 2500
         mates = []
         for mate in (1, 2):
-            records = [(f"read_{i}/{mate}", 0, "chr1", mate + i, "AC") for i in range(count)]
+            records = [
+                (f"read_{i}/{mate}", 0, "chr1", mate + i, "AC") for i in range(count)
+            ]
             records.append((f"last/{mate}", 16, "chr1", mate, "TT"))
             mates.append(records)
         write_sams(self.out, mates)
@@ -111,13 +136,30 @@ class Stage3Tests(unittest.TestCase):
     def test_duplicate_normalised_name_identifies_mate_and_preserves_outputs(self):
         write_sams(self.out, MATES)
         self.stage3()
-        outputs = [self.out / f"tiny.{suffix}" for suffix in ("bedpe", "rmdup.bedpe", "stats.txt", "PET.distances.pdf")]
+        outputs = [
+            self.out / f"tiny.{suffix}"
+            for suffix in ("bedpe", "rmdup.bedpe", "stats.txt", "PET.distances.pdf")
+        ]
         previous = [path.read_bytes() for path in outputs]
         for mate, name in ((1, "read_1"), (2, "read_1"), (2, "rightOnly")):
             with self.subTest(mate=mate, name=name):
                 write_sams(self.out, MATES)
                 with (self.out / f"tiny_{mate}.same.sam").open("a") as sam:
-                    print(f"{name}/{mate}#extra", 0, "chr7", 77, 0, "1M", "*", 0, 0, "A", "*", sep="\t", file=sam)
+                    print(
+                        f"{name}/{mate}#extra",
+                        0,
+                        "chr7",
+                        77,
+                        0,
+                        "1M",
+                        "*",
+                        0,
+                        0,
+                        "A",
+                        "*",
+                        sep="\t",
+                        file=sam,
+                    )
                 result = self.stage3(check=False)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"R{mate}", result.stderr)
@@ -127,7 +169,10 @@ class Stage3Tests(unittest.TestCase):
     def test_failure_preserves_all_stage3_outputs(self):
         write_sams(self.out, MATES)
         self.stage3()
-        outputs = [self.out / ("tiny." + suffix) for suffix in ("bedpe", "rmdup.bedpe", "stats.txt", "PET.distances.pdf")]
+        outputs = [
+            self.out / ("tiny." + suffix)
+            for suffix in ("bedpe", "rmdup.bedpe", "stats.txt", "PET.distances.pdf")
+        ]
         previous = [p.read_bytes() for p in outputs]
         sam = self.out / "tiny_2.same.sam"
         with sam.open("a") as writer:
@@ -143,7 +188,10 @@ class Stage3Tests(unittest.TestCase):
     def test_run_history_across_failure_and_retry(self):
         write_sams(self.out, MATES)
         self.stage3()
-        outputs = [self.out / f"tiny.{suffix}" for suffix in ("bedpe", "rmdup.bedpe", "PET.distances.pdf", "stats.txt")]
+        outputs = [
+            self.out / f"tiny.{suffix}"
+            for suffix in ("bedpe", "rmdup.bedpe", "PET.distances.pdf", "stats.txt")
+        ]
         previous = [path.read_bytes() for path in outputs]
         log = self.out / "tiny.mango.log"
         first = log.read_bytes()
@@ -164,7 +212,10 @@ class Stage3Tests(unittest.TestCase):
         self.assertTrue(all(r["stage"] == "stage3" and r["time"] for r in history))
         self.assertTrue(all(r["elapsed_seconds"] >= 0 for r in ends))
         self.assertTrue(starts[0]["version"])
-        self.assertEqual(starts[0]["inputs"], [str(self.out / f"tiny_{mate}.same.sam") for mate in (1, 2)])
+        self.assertEqual(
+            starts[0]["inputs"],
+            [str(self.out / f"tiny_{mate}.same.sam") for mate in (1, 2)],
+        )
         self.assertEqual(starts[0]["parameters"]["npets4dist"], 1_000_000)
         self.assertEqual([r["status"] for r in ends], ["success", "failed", "success"])
         self.assertEqual(set(ends[0]["written"]), {str(path) for path in outputs})
@@ -180,13 +231,42 @@ class Stage3Tests(unittest.TestCase):
         # Fixed R 4.6.2 density(log10(...)) grid, including the equal-distance fallback.
         idx = [0, 1, 99, 255, 479, 511]
         x, y = pet_density(np.log10([20, 21, 1000, 3000, 25400]))
-        np.testing.assert_allclose(x[idx], [-1.370659142085, -1.354128453246, .265879052923,
-                                            2.844666511723, 6.547540811538, 7.076522854369], atol=1e-12)
-        np.testing.assert_allclose(y[idx], [.00192512693844, .00203693360229, .09088115870435,
-                                            .21790866958661, .00523077661605, .00102482480239], rtol=1e-10)
-        np.testing.assert_allclose(pet_density(np.zeros(3))[1][idx],
-                                   [.00613892773832, .00636319145482, .10210514351587,
-                                    .55209055642021, .01766372456251, .00613892773832], rtol=1e-10)
+        np.testing.assert_allclose(
+            x[idx],
+            [
+                -1.370659142085,
+                -1.354128453246,
+                0.265879052923,
+                2.844666511723,
+                6.547540811538,
+                7.076522854369,
+            ],
+            atol=1e-12,
+        )
+        np.testing.assert_allclose(
+            y[idx],
+            [
+                0.00192512693844,
+                0.00203693360229,
+                0.09088115870435,
+                0.21790866958661,
+                0.00523077661605,
+                0.00102482480239,
+            ],
+            rtol=1e-10,
+        )
+        np.testing.assert_allclose(
+            pet_density(np.zeros(3))[1][idx],
+            [
+                0.00613892773832,
+                0.00636319145482,
+                0.10210514351587,
+                0.55209055642021,
+                0.01766372456251,
+                0.00613892773832,
+            ],
+            rtol=1e-10,
+        )
         write_sams(self.out, MATES)
         pdf = self.out / "tiny.PET.distances.pdf"
         self.stage3("--npets4dist", "-1")
