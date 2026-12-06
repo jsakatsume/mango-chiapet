@@ -14,7 +14,9 @@ def adjust_pvalues(p_values, method, n):
     result = p_values.copy()
     indices = np.flatnonzero(~np.isnan(p_values))
     if n < len(indices):
-        raise ValueError("multiple-testing count is smaller than the number of scored pairs")
+        raise ValueError(
+            "multiple-testing count is smaller than the number of scored pairs"
+        )
     if method == "none" or n <= 1 or not len(indices):
         return result
     indices = indices[np.argsort(p_values[indices])]
@@ -36,7 +38,7 @@ def adjust_pvalues(p_values, method, n):
         adjusted = np.maximum(p, min(1, np.min(n * p / ranks)))
         for split in range(2, min(len(p), n - 1) + 1):
             size = n - split + 1
-            bound = np.min(size * p[split:] / (ranks[split:] - split + 1), initial=1.)
+            bound = np.min(size * p[split:] / (ranks[split:] - split + 1), initial=1.0)
             leading = np.minimum(size * p[:split], bound)
             adjusted[:split] = np.maximum(adjusted[:split], leading)
             adjusted[split:] = np.maximum(adjusted[split:], leading[-1])
@@ -47,33 +49,59 @@ def adjust_pvalues(p_values, method, n):
 
 
 def score_and_write_interactions(args, directory, cutoff, number, chromosomes):
-    all_pairs = (directory / "interactions.all.mango").open("w") if args.reportallpairs else nullcontext()
-    with all_pairs as all_out, (directory / "interactions.fdr.mango").open("w") as sig_out, \
-            (directory / "candidates.tsv").open() as candidates:
+    all_pairs = (
+        (directory / "interactions.all.mango").open("w")
+        if args.reportallpairs
+        else nullcontext()
+    )
+    with (
+        all_pairs as all_out,
+        (directory / "interactions.fdr.mango").open("w") as sig_out,
+        (directory / "candidates.tsv").open() as candidates,
+    ):
         header = next(candidates).rstrip("\n").rsplit("\t", 1)[0]
         if args.verboseoutput:
             for out in (sig_out, all_out):
                 if out is not None:
                     print(header, PREDICTION_HEADER, "P", "Q", sep="\t", file=out)
         try:
-            predictions, p_values, possible = fit_models(args, directory, cutoff, number, chromosomes)
+            predictions, p_values, possible = fit_models(
+                args, directory, cutoff, number, chromosomes
+            )
         except InsufficientPairs as exc:
             args.log.warning(f"{exc}. Writing empty interaction tables.")
             return 0
 
-        q_values = adjust_pvalues(p_values, args.corrMethod, possible if args.MHT == "all" else number)
-        return _write_scored_rows(args, candidates, predictions, p_values, q_values, sig_out=sig_out, all_out=all_out)
+        q_values = adjust_pvalues(
+            p_values, args.corrMethod, possible if args.MHT == "all" else number
+        )
+        return _write_scored_rows(
+            args,
+            candidates,
+            predictions,
+            p_values,
+            q_values,
+            sig_out=sig_out,
+            all_out=all_out,
+        )
 
 
-def _write_scored_rows(args, candidates, predictions, p_values, q_values, *, sig_out, all_out):
+def _write_scored_rows(
+    args, candidates, predictions, p_values, q_values, *, sig_out, all_out
+):
     significant = 0
-    for line, *model, p, q in zip(candidates, *predictions, p_values, q_values, strict=True):
+    for line, *model, p, q in zip(
+        candidates, *predictions, p_values, q_values, strict=True
+    ):
         fields = line.rstrip("\n").split("\t")
         keep = q < args.FDR and int(fields[9]) >= args.minPETS
         if not keep and all_out is None:
             continue
         if args.verboseoutput:
-            row = [*fields[:-1], *(legacy_format.format_number(str(x)) for x in (*model, p, q))]
+            row = [
+                *fields[:-1],
+                *(legacy_format.format_number(str(x)) for x in (*model, p, q)),
+            ]
         else:
             row = [*fields[:6], fields[9], legacy_format.format_number(str(q))]
         if all_out is not None:

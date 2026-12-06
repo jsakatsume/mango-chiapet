@@ -7,7 +7,7 @@ from matplotlib.figure import Figure
 
 
 BLUE = "#1c86ee"  # R dodgerblue2
-RED = "#ee2c2c"   # R firebrick2
+RED = "#ee2c2c"  # R firebrick2
 
 
 def pet_density(values):
@@ -25,8 +25,10 @@ def pet_density(values):
     position = (values - grid[0]) / step
     left = position.astype(np.intp)
     frac = position - left
-    mass = (np.bincount(left, 1 - frac, minlength=512)
-            + np.bincount(left + 1, frac, minlength=512)) / len(values)
+    mass = (
+        np.bincount(left, 1 - frac, minlength=512)
+        + np.bincount(left + 1, frac, minlength=512)
+    ) / len(values)
     offsets = np.r_[0:513, -511:0] * step
     kernel = np.exp(-0.5 * (offsets / bw) ** 2) / (bw * np.sqrt(2 * np.pi))
     smooth = np.fft.irfft(np.fft.rfft(mass, n=1024) * np.fft.rfft(kernel))[:512]
@@ -37,7 +39,9 @@ def plot_pet_distances(bedpe, pdf, limit):
     with bedpe.open("rb") as source:
         rows = source if limit == -1 else islice(source, limit)
         fields = (line.split(b"\t", 5) for line in rows)
-        distances = np.fromiter((int(row[4]) - int(row[1]) for row in fields), dtype=np.int64)
+        distances = np.fromiter(
+            (int(row[4]) - int(row[1]) for row in fields), dtype=np.int64
+        )
     values = np.log10(distances[distances > 0])
     if len(values) < 2:
         return False
@@ -45,7 +49,9 @@ def plot_pet_distances(bedpe, pdf, limit):
     fig = Figure(figsize=(7, 7), layout="constrained")
     ax = fig.subplots()
     ax.plot(x, y, color=BLUE)
-    ticks = [i for i in (2, 4, 6, 8, 10, 12) if ax.get_xlim()[0] <= i <= ax.get_xlim()[1]]
+    ticks = [
+        i for i in (2, 4, 6, 8, 10, 12) if ax.get_xlim()[0] <= i <= ax.get_xlim()[1]
+    ]
     ax.set_xticks(ticks, [str(10**i) if i < 6 else f"1e+{i:02}" for i in ticks])
     ax.set(xlabel="distance (bp)", ylabel="density", title="Distribution of PET sizes")
     fig.savefig(pdf)
@@ -53,7 +59,9 @@ def plot_pet_distances(bedpe, pdf, limit):
 
 
 def plot_distance_bias(table, pdf, cutoff, biascut):
-    bp, ratio, bias = np.genfromtxt(table, skip_header=1, usecols=(0, 3, 4), unpack=True)
+    bp, ratio, bias = np.genfromtxt(
+        table, skip_header=1, usecols=(0, 3, 4), unpack=True
+    )
     with np.errstate(divide="ignore", invalid="ignore"):
         log_ratio = np.ma.masked_invalid(np.log2(ratio))
     fig = Figure(figsize=(7, 7), layout="constrained")
@@ -75,8 +83,14 @@ def plot_distance_bias(table, pdf, cutoff, biascut):
     if np.isfinite(cutoff):
         right.axvline(cutoff, color="black")
     label = str(cutoff).removesuffix(".0") if np.isfinite(cutoff) else "NA"
-    right.text(0.95, 0.5, f"cutoff = {label}", transform=right.transAxes, ha="right",
-               bbox={"facecolor": "white", "edgecolor": "black"})
+    right.text(
+        0.95,
+        0.5,
+        f"cutoff = {label}",
+        transform=right.transAxes,
+        ha="right",
+        bbox={"facecolor": "white", "edgecolor": "black"},
+    )
     fig.savefig(pdf)
 
 
@@ -85,7 +99,9 @@ def plot_models(curves, pdf):
     axes = fig.subplots(2, 2)
     curves = iter(curves)
     for row, xlabel in zip(axes, ("distance (bp)", "depth (p1 * p2)"), strict=True):
-        for ax, ylabel, color in zip(row, ("IAB", "# combos"), (BLUE, RED), strict=True):
+        for ax, ylabel, color in zip(
+            row, ("IAB", "# combos"), (BLUE, RED), strict=True
+        ):
             x, observed, fitted = next(curves)
             ax.scatter(x, observed, s=12, color=color)
             ax.set_ylim(ax.get_ylim())

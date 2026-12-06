@@ -6,6 +6,7 @@ from pathlib import Path
 from statistics import median
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
@@ -30,19 +31,31 @@ def paired_medians(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--times", type=Path, help="times.tsv from the three benchmark rounds")
+    parser.add_argument(
+        "--times", type=Path, help="times.tsv from the three benchmark rounds"
+    )
     args = parser.parse_args()
     # Table 8-1 of the independent review, non-compressed input (three paired runs).
-    values = paired_medians(args.times) if args.times else [2.96, 0.89, 2.78, 1.03, 1.20, 1.44]
+    values = (
+        paired_medians(args.times)
+        if args.times
+        else [2.96, 0.89, 2.78, 1.03, 1.20, 1.44]
+    )
     labels = ["Stage 1", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Total"]
     fig, ax = plt.subplots(figsize=(7.0, 3.5), layout="constrained")
     bars = ax.barh(labels, values, height=0.58, color=["#376a86"] * 5 + ["#164b40"])
     ax.invert_yaxis()
     ax.axvline(1, color="#262626", linestyle="--", linewidth=1)
-    ax.bar_label(bars, labels=[f"{v:.2f}×" for v in values], padding=4,
-                 bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.4})
+    ax.bar_label(
+        bars,
+        labels=[f"{v:.2f}×" for v in values],
+        padding=4,
+        bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.4},
+    )
     ax.set_xlim(0, max(1, max(values)) * 1.2)
     ax.set_xlabel("Elapsed time ratio (legacy / port)")
-    ax.set_title("GM12878 RAD21  ·  20 M read pairs  ·  median of 3 paired runs", fontsize=12)
+    ax.set_title(
+        "GM12878 RAD21  ·  20 M read pairs  ·  median of 3 paired runs", fontsize=12
+    )
     ax.spines[["top", "right"]].set_visible(False)
     fig.savefig(args.output, dpi=180)

@@ -25,7 +25,9 @@ class Stage1Tests(unittest.TestCase):
     def stage1(self, *args, check=True):
         return subprocess.run(
             [CLI, "stage1", "--outdir", self.output, *args],
-            capture_output=True, text=True, check=check,
+            capture_output=True,
+            text=True,
+            check=check,
         )
 
     def test_line_endings_and_sorted_gzip_replicates(self):
@@ -43,31 +45,52 @@ class Stage1Tests(unittest.TestCase):
             for mate, source in enumerate((r1, r2), 1):
                 lines = source.read_bytes().splitlines(keepends=True)
                 # Create in reverse order. Split the first replicate across gzip members.
-                (lanes / f"b{suffix}{mate}.fastq.gz").write_bytes(gzip.compress(b"".join(lines[12:])))
+                (lanes / f"b{suffix}{mate}.fastq.gz").write_bytes(
+                    gzip.compress(b"".join(lines[12:]))
+                )
                 (lanes / f"a{suffix}{mate}.fastq.gz").write_bytes(
-                    gzip.compress(b"".join(lines[:4])) + gzip.compress(b"".join(lines[4:12]))
+                    gzip.compress(b"".join(lines[:4]))
+                    + gzip.compress(b"".join(lines[4:12]))
                 )
             modes.append(("--fastqdir", lanes))
-        expected_counts = "ambigious PETs : 1\nchimeric PETs : 1\nsame PETs : 4\ntotal PETs : 6\n"
+        expected_counts = (
+            "ambigious PETs : 1\nchimeric PETs : 1\nsame PETs : 4\ntotal PETs : 6\n"
+        )
         for args in modes:
             with self.subTest(args=args):
                 result = self.stage1("--prefix", "tiny", *args)
                 self.assertEqual(result.stdout, expected_counts)
-                self.assertEqual((self.output / "tiny.stats.txt").read_text(), "Results:\n" + expected_counts)
+                self.assertEqual(
+                    (self.output / "tiny.stats.txt").read_text(),
+                    "Results:\n" + expected_counts,
+                )
                 for expected in (TINY / "expected").glob("*.fastq"):
-                    self.assertEqual((self.output / expected.name).read_bytes(), expected.read_bytes())
+                    self.assertEqual(
+                        (self.output / expected.name).read_bytes(),
+                        expected.read_bytes(),
+                    )
 
     def test_linkers_and_length_boundaries(self):
-        reads = [("TTAAA", "GGGCCC"), ("TTAAA", "GGGAAA"), ("TAAA", "GGGAAA"),
-                 ("TTTTAAA", "GGGAAA"), ("TTAAA", "GG"), ("TT", "GG"),
-                 ("TTAAACCC", "GGGAAA"), ("TTCCC", "GGGCCC"), ("TTAAA", "GGGAAAGGGAAA"),
-                 ("TT", "GGGAAA")]
+        reads = [
+            ("TTAAA", "GGGCCC"),
+            ("TTAAA", "GGGAAA"),
+            ("TAAA", "GGGAAA"),
+            ("TTTTAAA", "GGGAAA"),
+            ("TTAAA", "GG"),
+            ("TT", "GG"),
+            ("TTAAACCC", "GGGAAA"),
+            ("TTCCC", "GGGCCC"),
+            ("TTAAA", "GGGAAAGGGAAA"),
+            ("TT", "GGGAAA"),
+        ]
 
         def record(index, mate, length=None):
             seq = reads[index][mate - 1]
-            quality = "ABCDEFGHIJKLM"[:len(seq)]
-            return (f"@pair_{index}/{mate}#index {mate}:N:0:x\n{seq[:length]}\n"
-                    f"+original\n{quality[:length]}\n")
+            quality = "ABCDEFGHIJKLM"[: len(seq)]
+            return (
+                f"@pair_{index}/{mate}#index {mate}:N:0:x\n{seq[:length]}\n"
+                f"+original\n{quality[:length]}\n"
+            )
 
         paths = [self.work / "r1", self.work / "r2"]
         for mate, path in enumerate(paths, 1):
@@ -80,14 +103,36 @@ class Stage1Tests(unittest.TestCase):
         ]
         for flags, (same, chim, ambi), same_ids, chim_ids in cases:
             with self.subTest(flags=flags):
-                result = self.stage1("--fastq1", paths[0], "--fastq2", paths[1], "--linkerA", "AAA",
-                                     "--linkerB", "CCC", "--minlength", "2", "--maxlength", "3", *flags)
-                self.assertEqual(result.stdout, f"ambigious PETs : {ambi}\nchimeric PETs : {chim}\n"
-                                                f"same PETs : {same}\ntotal PETs : 10\n")
+                result = self.stage1(
+                    "--fastq1",
+                    paths[0],
+                    "--fastq2",
+                    paths[1],
+                    "--linkerA",
+                    "AAA",
+                    "--linkerB",
+                    "CCC",
+                    "--minlength",
+                    "2",
+                    "--maxlength",
+                    "3",
+                    *flags,
+                )
+                self.assertEqual(
+                    result.stdout,
+                    f"ambigious PETs : {ambi}\nchimeric PETs : {chim}\n"
+                    f"same PETs : {same}\ntotal PETs : 10\n",
+                )
                 for kind, ids in (("same", same_ids), ("chim", chim_ids)):
                     for mate in (1, 2):
-                        expected = "".join(record(i, mate, 2 if mate == 1 or i == 4 else 3) for i in ids)
-                        self.assertEqual((self.output / f"mango_{mate}.{kind}.fastq").read_text(), expected)
+                        expected = "".join(
+                            record(i, mate, 2 if mate == 1 or i == 4 else 3)
+                            for i in ids
+                        )
+                        self.assertEqual(
+                            (self.output / f"mango_{mate}.{kind}.fastq").read_text(),
+                            expected,
+                        )
 
     def test_bad_inputs_preserve_previous_outputs(self):
         left, right = ((TINY / f"tiny_{mate}.fastq").read_bytes() for mate in (1, 2))
@@ -100,11 +145,23 @@ class Stage1Tests(unittest.TestCase):
         original = analysis_files(self.output.iterdir(), log)
         errors = [
             (b"", gzip.compress(right), "Empty FASTQ input"),
-            (left, gzip.compress(right.replace(b"@SRR000.2", b"@other.2")), "ID mismatch at PET 2"),
+            (
+                left,
+                gzip.compress(right.replace(b"@SRR000.2", b"@other.2")),
+                "ID mismatch at PET 2",
+            ),
             (left, gzip.compress(right.split(b"@SRR000.6")[0]), "pair count mismatch"),
             (left.split(b"@SRR000.6")[0], gzip.compress(right), "pair count mismatch"),
-            (left.rsplit(b"\n", 2)[0], gzip.compress(right), "Truncated FASTQ record in R1"),
-            (left, gzip.compress(right.rsplit(b"\n", 2)[0]), "Truncated FASTQ record in R2"),
+            (
+                left.rsplit(b"\n", 2)[0],
+                gzip.compress(right),
+                "Truncated FASTQ record in R1",
+            ),
+            (
+                left,
+                gzip.compress(right.rsplit(b"\n", 2)[0]),
+                "Truncated FASTQ record in R2",
+            ),
             (left, gzip.compress(right)[:-5], "Stage 1 failed"),
         ]
         for r1, r2, error in errors:
@@ -127,7 +184,9 @@ class Stage1Tests(unittest.TestCase):
                     r2.write_bytes(gzip.compress(data))
                     failure = self.stage1("--fastq1", r1, "--fastq2", r2, check=False)
                     self.assertEqual(failure.returncode, 1)
-                    self.assertIn(f"{error} FASTQ record in R2 at PET 1", failure.stderr)
+                    self.assertIn(
+                        f"{error} FASTQ record in R2 at PET 1", failure.stderr
+                    )
 
     def test_unmatched_or_mixed_directory_inputs(self):
         args = ("--fastqdir", self.work)
@@ -140,16 +199,31 @@ class Stage1Tests(unittest.TestCase):
         self.assertIn("mixed FASTQ naming", self.stage1(*args, check=False).stderr)
         log = self.output / "mango.mango.log"
         self.assertEqual(list(self.output.iterdir()), [log])
-        self.assertEqual([r["status"] for r in records(log, "end")], ["failed", "failed"])
+        self.assertEqual(
+            [r["status"] for r in records(log, "end")], ["failed", "failed"]
+        )
 
     @unittest.skipUnless(ENCODE.is_dir(), "local ENCSR404FPI baseline unavailable")
     def test_encode_baseline(self):
-        result = self.stage1("--prefix", "rep1", "--fastq1", ENCODE / "inputs/ENCFF423AMD.fastq",
-                             "--fastq2", ENCODE / "inputs/ENCFF586HSW.fastq", "--linkerA", "CGCGATATCTTATCTGACT",
-                             "--linkerB", "AGTCAGATAAGATATCGCG", "--maxlength", "151")
+        result = self.stage1(
+            "--prefix",
+            "rep1",
+            "--fastq1",
+            ENCODE / "inputs/ENCFF423AMD.fastq",
+            "--fastq2",
+            ENCODE / "inputs/ENCFF586HSW.fastq",
+            "--linkerA",
+            "CGCGATATCTTATCTGACT",
+            "--linkerB",
+            "AGTCAGATAAGATATCGCG",
+            "--maxlength",
+            "151",
+        )
         stats = (self.output / "rep1.stats.txt").read_text()
         self.assertEqual(stats, "Results:\n" + result.stdout)
-        for line in (PROJECT / "reference/encode-rep1-stage1.sha256").read_text().splitlines():
+        for line in (
+            (PROJECT / "reference/encode-rep1-stage1.sha256").read_text().splitlines()
+        ):
             digest, name = line.split()
             if name.startswith("inputs/"):
                 data = (ENCODE / name).read_bytes()

@@ -7,8 +7,16 @@ from tempfile import TemporaryDirectory
 from .run_log import error_message
 
 
-SUFFIXES = ("_1.same.fastq", "_2.same.fastq", "_1.chim.fastq", "_2.chim.fastq",
-            "_1.same.sam", "_2.same.sam", ".bedpe", ".tagAlign")
+SUFFIXES = (
+    "_1.same.fastq",
+    "_2.same.fastq",
+    "_1.chim.fastq",
+    "_2.chim.fastq",
+    "_1.same.sam",
+    "_2.same.sam",
+    ".bedpe",
+    ".tagAlign",
+)
 
 
 def archive_file(source: Path, log=None) -> str:
@@ -37,8 +45,12 @@ def archive_file(source: Path, log=None) -> str:
         if log is not None:
             log.operation = f"publish archive {archive}"
         current = source.stat()
-        if (not os.path.samestat(before, current) or before.st_size != current.st_size
-                or before.st_mtime_ns != current.st_mtime_ns or before.st_ctime_ns != current.st_ctime_ns):
+        if (
+            not os.path.samestat(before, current)
+            or before.st_size != current.st_size
+            or before.st_mtime_ns != current.st_mtime_ns
+            or before.st_ctime_ns != current.st_ctime_ns
+        ):
             raise ValueError(f"input changed during compression: {source}")
         staged.replace(archive)
         if log is not None:
@@ -59,11 +71,18 @@ def archive_intermediates(sources, log):
             status = archive_file(source, log)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             failures.append(f"{source}: {error_message(error)}")
-            log.record("archive_error", source=source, operation=log.operation, error=error_message(error))
+            log.record(
+                "archive_error",
+                source=source,
+                operation=log.operation,
+                error=error_message(error),
+            )
         else:
             print(f"Stage 6 {status}")
             log.record("archive", source=source, message=status)
-    log.counts.update({"archives written": len(log.written), "sources removed": len(log.removed)})
+    log.counts.update(
+        {"archives written": len(log.written), "sources removed": len(log.removed)}
+    )
     if failures:
         log.operation = "archive intermediate files"
         raise ValueError("\n".join(failures))
