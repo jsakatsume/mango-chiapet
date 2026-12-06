@@ -40,6 +40,18 @@ The defaults are set for libraries with two half-linkers and for the human genom
 
 Significant interactions are written to `results/sample.interactions.fdr.mango`. [Output columns](docs/guide/en/stage5.md#pairs) · [Try it on public data (K562)](docs/guide/en/inputs.md) · [Comparison with legacy Mango](docs/guide/en/comparison.md)
 
+## Development
+
+With `prek` on your PATH, run these commands after cloning. Repeat the `uv sync` command when the development dependencies change.
+
+```bash
+uv sync --locked --no-editable --group lint --python 3.12
+prek install
+prek run --all-files
+```
+
+Write a short English commit subject such as `fix(cli): handle empty input`. Keep changes that explain each other together and commit bulk formatting separately. [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
+
 ## License
 
 Copyright (C) 2026 jsakatsume

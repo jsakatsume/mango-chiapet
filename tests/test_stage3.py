@@ -14,9 +14,9 @@ CLI = Path(sysconfig.get_path("scripts")) / "mango-chiapet"
 
 
 def write_sams(out, mates):
-    for mate, records in enumerate(mates, 1):
+    for mate, alignments in enumerate(mates, 1):
         with (out / f"tiny_{mate}.same.sam").open("w") as sam:
-            for name, flag, chrom, pos, seq in records:
+            for name, flag, chrom, pos, seq in alignments:
                 cigar = "*" if chrom == "*" else f"{len(seq)}M"
                 print(name, flag, chrom, pos, 0, cigar, "*", 0, 0, seq, "*", sep="\t", file=sam)
 

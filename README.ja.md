@@ -40,6 +40,18 @@ mango-chiapet stage5 --bedtoolsgenome refs/genome.sizes --outdir results --prefi
 
 有意なピーク対は `results/sample.interactions.fdr.mango` に出力されます。[出力の列](docs/guide/ja/stage5.md#pairs) · [公開データ（K562）で試す](docs/guide/ja/inputs.md) · [旧版 Mango との比較](docs/guide/ja/comparison.md)
 
+## 開発
+
+`prek` に PATH が通った環境で、クローン後に次を実行します。開発依存が変わったら `uv sync` を再実行してください。
+
+```bash
+uv sync --locked --no-editable --group lint --python 3.12
+prek install
+prek run --all-files
+```
+
+コミット件名は `fix(cli): handle empty input` のような短い英語で書きます。一緒に読むと理由が分かる変更をまとめ、一括整形は独立したコミットにします。[Conventional Commits](https://www.conventionalcommits.org/ja/v1.0.0/)・[導入計画](docs/pre-commit-plan.md)
+
 ## ライセンス
 
 Copyright (C) 2026 jsakatsume
