@@ -16,6 +16,7 @@ import subprocess
 import sys
 from threading import Lock
 from time import monotonic
+from typing import TextIO
 from uuid import uuid4
 import warnings
 
@@ -156,12 +157,17 @@ def run_log(args, inputs):
                 previous = warnings.showwarning
 
                 def showwarning(
-                    message, category, filename, lineno, file=None, line=None
-                ):
+                    message: Warning | str,
+                    category: type[Warning],
+                    filename: str,
+                    lineno: int,
+                    file: TextIO | None = None,
+                    line: str | None = None,
+                ) -> None:
                     log.record("warning", message=f"{category.__name__}: {message}")
                     previous(message, category, filename, lineno, file, line)
 
-                warnings.showwarning = showwarning
+                setattr(warnings, "showwarning", showwarning)
                 yield log
         except BaseException as exc:
             result = dict(

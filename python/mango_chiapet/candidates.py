@@ -41,6 +41,7 @@ def peak_overlaps(args, reads, peaks):
         args.log.tool_stderr(bedtools, "BEDTools slop and intersect") as stderr,
         subprocess.Popen(slop, stdout=subprocess.PIPE, stderr=stderr) as extended,
     ):
+        assert extended.stdout is not None
         with subprocess.Popen(
             intersect,
             stdin=extended.stdout,
@@ -49,6 +50,7 @@ def peak_overlaps(args, reads, peaks):
             text=True,
         ) as hits:
             extended.stdout.close()  # Propagate a broken pipe if intersect exits early.
+            assert hits.stdout is not None
             with hits.stdout:
                 for line in hits.stdout:
                     yield line.rstrip("\n").split("\t")
