@@ -182,6 +182,30 @@ class Stage2Tests(unittest.TestCase):
             fastq.write_bytes(record * 9_999 + final_records)
             self.assertEqual(bowtie_quality_option(fastq, "legacy"), expected)
 
+    def test_partial_bowtie_output_preserves_both_sams(self):
+        for mate in (1, 2):
+            fastq = self.out / f"tiny_{mate}.same.fastq"
+            shutil.copyfile(TINY / "expected" / fastq.name, fastq)
+            fastq.with_suffix(".sam").write_text(f"previous mate {mate}")
+        mapper = self.out / "test-bowtie"
+        mapper.write_text(
+            '#!/bin/sh\ncase "$*" in *tiny_2.same.fastq*)\n'
+            '  bowtie -u 1 "$@" || exit $?\n'
+            '  echo "R2 mapper failed" >&2\n  exit 19;;\nesac\nexec bowtie "$@"\n'
+        )
+        mapper.chmod(0o755)
+        result = self.stage2("--bowtiepath", mapper, check=False)
+        self.assertEqual(result.returncode, 1)
+        end = records(self.out / "tiny.mango.log", "end")[-1]
+        self.assertEqual(end["operation"], "map R2 with Bowtie")
+        self.assertEqual(end["counts"]["R2 reads processed"], 1)
+        self.assertIn("19", end["error"])
+        self.assertIn("R2 mapper failed", end["error"])
+        self.assertEqual(end["written"], [])
+        for mate in (1, 2):
+            sam = self.out / f"tiny_{mate}.same.sam"
+            self.assertEqual(sam.read_text(), f"previous mate {mate}")
+
     def test_errors_preserve_both_existing_sams(self):
         for mate in (1, 2):
             (self.out / f"tiny_{mate}.same.sam").write_text(f"previous mate {mate}")
